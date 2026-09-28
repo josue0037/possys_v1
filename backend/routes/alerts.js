@@ -1,0 +1,13 @@
+const router=require('express').Router();const {rateLimit}=require('express-rate-limit');const {authenticate}=require('../middleware/auth');const {wrap,fail,text,uuid,mobileContext}=require('../lib');const {station,getTicket}=require('../tickets');
+router.use(authenticate);
+router.post('/realtime',wrap(async(req,res)=>{
+ const db=req.app.locals.pool;let effectiveUser=req.user,context,sessionId=null,key;
+ if(req.headers['x-station-id']){const s=await station(req),t=await getTicket(db,req.body.ticket_code);if(t.status!=='claimed'||t.station_id!==s.id||s.gym_id!==t.gym_id)fail(403,'Ticket no autorizado');effectiveUser={id:t.user_id,gym_id:t.gym_id};context={trainer_id:t.trainer_id,trainer_mode:t.trainer_mode,source:'station'};sessionId=t.session_id;key=t.session_id;}
+ else {if(req.user.role!=='user')fail(403,'Solo usuario o estación');context=await mobileContext(db,req.user,req.body);key=req.body.ticket_code||req.user.id;
+ if(req.body.session_id){const session=(await db.query('SELECT * FROM sessions WHERE id=$1 AND user_id=$2',[uuid(req.body.session_id),req.user.id])).rows[0];if(!session)fail(403,'Sesión ajena');context={trainer_id:session.trainer_id,trainer_mode:session.trainer_mode,source:session.source};sessionId=session.id;key=session.id;}}
+ const now=Date.now();const countKey=effectiveUser.id;let window=req.app.locals.alertRates.get(countKey);if(!window||now-window.start>=60000){window={start:now,count:0};req.app.locals.alertRates.set(countKey,window);}if(++window.count>60)fail(429,'Límite de alertas');
+ const type=text(req.body.alert_type,'alert_type',20,true),detail=text(req.body.detail||'','detail',2000);if(!context.trainer_id)return res.json({ok:true,alerted:0});
+ const throttleKey=key+':'+type;const last=req.app.locals.alertThrottle.get(throttleKey)||0;if(now-last<3000)return res.json({ok:true,alerted:0,deduplicated:true});req.app.locals.alertThrottle.set(throttleKey,now);
+ try{const user=(await db.query('SELECT full_name,username,avatar_initials FROM users WHERE id=$1',[effectiveUser.id])).rows[0];const row=(await db.query('INSERT INTO realtime_alerts(trainer_id,user_id,session_id,alert_type,detail) VALUES($1,$2,$3,$4,$5) RETURNING id,created_at',[context.trainer_id,effectiveUser.id,sessionId,type,detail])).rows[0];req.app.locals.wsSend(context.trainer_id,{type:'new_alert',alert:{id:row.id,alert_type:type,detail,user_id:effectiveUser.id,user_name:user.full_name||user.username,user_avatar:user.avatar_initials||'US',exercise:req.body.exercise||'',created_at:row.created_at,read:false,trainer_mode:context.trainer_mode,source:context.source,session_id:sessionId}});res.json({ok:true,alerted:1});}catch(e){req.app.locals.alertThrottle.delete(throttleKey);throw e;}
+}));
+module.exports=router;

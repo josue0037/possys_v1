@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<title>POSSYS · Iniciar sesión</title>
+<link rel="icon" type="image/svg+xml" href="img/possyslogo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="style/ui.css?v=1">
+<style>
+  body { display: flex; justify-content: center; padding: 32px 0; background: var(--bg); }
+  .auth-container { width: 100%; max-width: 440px; padding: 0 16px; }
+  .auth-logo { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 24px; }
+  .auth-logo img { width: 64px; height: 64px; }
+  .auth-logo h1 { font-size: 30px; font-weight: 700; letter-spacing: -.5px; }
+  .auth-logo h1 span { color: var(--brand); }
+  .auth-logo p { color: var(--text-3); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; }
+  .auth-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px; box-shadow: var(--shadow); }
+  .auth-tabs { display: flex; gap: 4px; padding: 4px; margin-bottom: 18px; background: var(--surface-2); border-radius: var(--radius-sm); }
+  .auth-tab { flex: 1; padding: 9px; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+  .auth-tab.active { background: var(--surface); color: var(--brand-700); box-shadow: var(--shadow-sm); }
+  .form-label .opt, .step-title .opt { color: var(--text-3); font-weight: 400; }
+  select.form-input { appearance: none; }
+  textarea.form-input { resize: vertical; min-height: 72px; }
+  .code-input { font-family: var(--mono); font-size: 22px; letter-spacing: 4px; text-align: center; text-transform: uppercase; }
+  .auth-btn { width: 100%; min-height: 46px; border-radius: var(--radius-sm); background: var(--brand); color: #fff; font-size: 15px; font-weight: 700; }
+  .auth-btn:hover { background: var(--brand-600); }
+  .auth-btn:disabled { opacity: .55; cursor: not-allowed; }
+  .ghost-btn { width: 100%; min-height: 46px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font-size: 15px; font-weight: 600; }
+  .btn-row { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+  .auth-error { display: none; margin-bottom: 14px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--danger-bg); color: #7F1D1D; font-size: 13px; }
+  .auth-error.show { display: block; }
+  .auth-ok { margin-bottom: 14px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--brand-50); color: var(--brand-700); font-size: 13px; font-weight: 600; }
+  .steps .dot { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-2); }
+  .steps .dot.on { background: var(--brand); }
+  .step-title { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
+  .step-sub { font-size: 13px; color: var(--text-2); margin-bottom: 16px; line-height: 1.5; }
+  .reg-step { display: none; }
+  .reg-step.active { display: block; }
+  .opt-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+  .opt-tab { flex: 1; padding: 8px 4px; border-radius: 8px; border: 1px solid var(--border-strong); font-size: 13px; font-weight: 600; color: var(--text-2); }
+  .opt-tab.active { border-color: var(--brand); background: var(--brand-50); color: var(--brand-700); }
+  .opt-pane { display: none; }
+  .opt-pane.active { display: block; }
+  .privacy { font-size: 12px; color: var(--text-2); background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; line-height: 1.5; margin-bottom: 12px; }
+  .hint { font-size: 12px; color: var(--text-3); }
+</style>
+</head>
+<body>
+<div class="auth-container">
+  <div class="auth-logo">
+    <img src="img/possyslogo.svg" alt="">
+    <h1>P<span>OSS</span>YS</h1>
+    <p>Análisis biomecánico</p>
+  </div>
+
+  <div class="auth-card">
+    <div class="auth-tabs">
+      <button class="auth-tab active" type="button" onclick="showTab('login')">Iniciar sesión</button>
+      <button class="auth-tab" type="button" onclick="showTab('register')">Registrarse</button>
+    </div>
+
+    <div class="auth-error" id="auth-error" role="alert"></div>
+
+    <!-- LOGIN -->
+    <form id="login-form" onsubmit="handleLogin(event)">
+      <div class="form-group">
+        <label class="form-label" for="login-user">Usuario</label>
+        <input class="form-input" type="text" id="login-user" placeholder="Tu usuario" autocomplete="username" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="login-pass">Contraseña</label>
+        <input class="form-input" type="password" id="login-pass" placeholder="Tu contraseña" autocomplete="current-password" required>
+      </div>
+      <button class="auth-btn" type="submit" id="login-btn">Iniciar sesión</button>
+    </form>
+
+    <!-- REGISTRO EN 4 PASOS -->
+    <form id="register-form" style="display:none" onsubmit="handleRegister(event)" novalidate>
+      <div class="steps" aria-hidden="true">
+        <div class="dot on"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div>
+      </div>
+
+      <!-- Paso 1: código -->
+      <div class="reg-step active" data-step="1">
+        <div class="step-title">1 · Código de acceso</div>
+        <div class="step-sub">Pídele a tu entrenador o a tu gimnasio su código. Tiene la forma <b>ABCD-1234</b>.</div>
+        <div class="form-group">
+          <input class="form-input code-input" type="text" id="reg-code" placeholder="ABCD-1234" maxlength="16" autocomplete="off" required>
+        </div>
+        <div id="code-ok" class="auth-ok" style="display:none"></div>
+        <button class="auth-btn" type="button" id="code-btn" onclick="checkCode()">Validar código</button>
+      </div>
+
+      <!-- Paso 2: cuenta -->
+      <div class="reg-step" data-step="2">
+        <div class="step-title">2 · Tu cuenta</div>
+        <div class="step-sub">Con estos datos inicias sesión.</div>
+        <div class="form-group">
+          <label class="form-label" for="reg-name">Nombre completo</label>
+          <input class="form-input" type="text" id="reg-name" maxlength="120" autocomplete="name" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reg-user">Usuario</label>
+          <input class="form-input" type="text" id="reg-user" maxlength="50" autocomplete="username" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reg-email">Correo</label>
+          <input class="form-input" type="email" id="reg-email" autocomplete="email" required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="reg-phone">Teléfono</label>
+            <input class="form-input" type="tel" id="reg-phone" maxlength="30" autocomplete="tel" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reg-birth">Nacimiento</label>
+            <input class="form-input" type="date" id="reg-birth" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reg-pass">Contraseña</label>
+          <input class="form-input" type="password" id="reg-pass" minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reg-pass2">Confirmar contraseña</label>
+          <input class="form-input" type="password" id="reg-pass2" minlength="8" autocomplete="new-password" required>
+        </div>
+        <div class="btn-row">
+          <button class="ghost-btn" type="button" onclick="goStep(1)">Atrás</button>
+          <button class="auth-btn" type="button" onclick="nextFromAccount()">Continuar</button>
+        </div>
+      </div>
+
+      <!-- Paso 3: perfil (obligatorio) -->
+      <div class="reg-step" data-step="3">
+        <div class="step-title">3 · Perfil</div>
+        <div class="step-sub">Obligatorio. Tu entrenador lo usa para ajustar tus rutinas.</div>
+        <div class="form-group">
+          <label class="form-label" for="reg-sex">Sexo</label>
+          <select class="form-input" id="reg-sex" required>
+            <option value="">Selecciona…</option>
+            <option value="F">Femenino</option>
+            <option value="M">Masculino</option>
+            <option value="X">Otro</option>
+            <option value="prefiero_no_decir">Prefiero no decir</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="reg-weight">Peso (kg)</label>
+            <input class="form-input" type="number" id="reg-weight" min="20" max="400" step="0.1" inputmode="decimal" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reg-height">Estatura (cm)</label>
+            <input class="form-input" type="number" id="reg-height" min="80" max="260" step="0.1" inputmode="decimal" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reg-goal">Objetivo</label>
+          <input class="form-input" type="text" id="reg-goal" maxlength="200" placeholder="Ej. mejorar técnica de sentadilla" required>
+        </div>
+        <div class="btn-row">
+          <button class="ghost-btn" type="button" onclick="goStep(2)">Atrás</button>
+          <button class="auth-btn" type="button" onclick="nextFromProfile()">Continuar</button>
+        </div>
+      </div>
+
+      <!-- Paso 4: opcional -->
+      <div class="reg-step" data-step="4">
+        <div class="step-title">4 · Información adicional <span class="opt">(opcional)</span></div>
+        <div class="step-sub">Puedes dejar todo en blanco y completarlo después desde tu perfil.</div>
+
+        <div class="opt-tabs">
+          <button class="opt-tab active" type="button" onclick="optTab('medico', this)">Médico</button>
+          <button class="opt-tab" type="button" onclick="optTab('bio', this)">Biométricos</button>
+          <button class="opt-tab" type="button" onclick="optTab('exp', this)">Experiencia</button>
+        </div>
+
+        <div class="opt-pane active" id="pane-medico">
+          <div class="form-group">
+            <label class="form-label" for="reg-med-cond">Condiciones médicas</label>
+            <textarea class="form-input" id="reg-med-cond" maxlength="2000"></textarea>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="reg-doc-name">Médico</label>
+              <input class="form-input" type="text" id="reg-doc-name" maxlength="120">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="reg-doc-phone">Tel. médico</label>
+              <input class="form-input" type="tel" id="reg-doc-phone" maxlength="30">
+            </div>
+          </div>
+        </div>
+
+        <div class="opt-pane" id="pane-bio">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="reg-hr">FC en reposo</label>
+              <input class="form-input" type="number" id="reg-hr" min="30" max="220" inputmode="numeric" placeholder="lpm">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="reg-bp">Presión arterial</label>
+              <input class="form-input" type="text" id="reg-bp" maxlength="20" placeholder="120/80">
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reg-chronic">Enfermedades crónicas</label>
+            <textarea class="form-input" id="reg-chronic" maxlength="2000"></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reg-injuries">Lesiones</label>
+            <textarea class="form-input" id="reg-injuries" maxlength="2000"></textarea>
+          </div>
+        </div>
+
+        <div class="opt-pane" id="pane-exp">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="reg-level">Nivel</label>
+              <select class="form-input" id="reg-level">
+                <option value="">—</option>
+                <option value="principiante">Principiante</option>
+                <option value="intermedio">Intermedio</option>
+                <option value="avanzado">Avanzado</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="reg-years">Años entrenando</label>
+              <input class="form-input" type="number" id="reg-years" min="0" max="80" step="0.5" inputmode="decimal">
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reg-sports">Deportes previos</label>
+            <input class="form-input" type="text" id="reg-sports" maxlength="500">
+          </div>
+        </div>
+
+        <div class="privacy">
+          <b>Aviso de privacidad.</b> Los datos médicos y biométricos son sensibles (LFPDPPP). Solo se usan para adaptar tu entrenamiento y los ven tú, tu entrenador y el administrador de tu gimnasio. Son opcionales y puedes borrarlos desde tu perfil. <a href="legal.html" target="_blank" rel="noopener noreferrer">Ver políticas y privacidad</a>.
+        </div>
+        <label class="check">
+          <input type="checkbox" id="reg-consent">
+          <span>Doy mi consentimiento expreso para el tratamiento de mis datos de salud. <span class="hint">(Obligatorio solo si llenas algún dato médico o biométrico.)</span></span>
+        </label>
+
+        <div class="btn-row">
+          <button class="ghost-btn" type="button" onclick="goStep(3)">Atrás</button>
+          <button class="auth-btn" type="submit" id="reg-btn">Crear cuenta</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="src/modules/auth.js?v=2"></script>
+<script>
+  if (Auth.isLoggedIn()) Auth.redirectByRole(Auth.user.role);
+
+  const $ = id => document.getElementById(id);
+  const val = id => $(id).value.trim();
+  let validatedCode = null;
+
+  function showTab(tab) {
+    document.querySelectorAll('.auth-tab').forEach((t, i) => t.classList.toggle('active', (i === 0) === (tab === 'login')));
+    $('login-form').style.display = tab === 'login' ? 'block' : 'none';
+    $('register-form').style.display = tab === 'register' ? 'block' : 'none';
+    hideError();
+  }
+  function showError(msg) { const el = $('auth-error'); el.textContent = msg; el.classList.add('show'); el.scrollIntoView({ block: 'nearest' }); }
+  function hideError() { $('auth-error').classList.remove('show'); }
+
+  function goStep(n) {
+    hideError();
+    document.querySelectorAll('.reg-step').forEach(s => s.classList.toggle('active', +s.dataset.step === n));
+    document.querySelectorAll('.steps .dot').forEach((d, i) => d.classList.toggle('on', i < n));
+  }
+  function optTab(name, btn) {
+    document.querySelectorAll('.opt-tab').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.opt-pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + name));
+  }
+
+  // ── Login ──
+  async function handleLogin(e) {
+    e.preventDefault(); hideError();
+    const btn = $('login-btn');
+    btn.disabled = true; btn.textContent = 'Ingresando...';
+    try {
+      const user = await Auth.login(val('login-user'), $('login-pass').value);
+      Auth.redirectByRole(user.role);
+    } catch (err) {
+      showError(err.message);
+      btn.disabled = false; btn.textContent = 'Iniciar sesión';
+    }
+  }
+
+  // ── Paso 1 ──
+  async function checkCode() {
+    hideError();
+    const code = val('reg-code').toUpperCase();
+    if (!/^[A-Z]{4}-\d{4}$/.test(code)) { showError('El código debe tener la forma ABCD-1234'); return; }
+    const btn = $('code-btn');
+    btn.disabled = true; btn.textContent = 'Validando...';
+    try {
+      const r = await Auth.validateCode(code);
+      if (!r.valid) { showError('Código inválido, expirado o revocado. Pide uno nuevo a tu entrenador.'); return; }
+      validatedCode = code;
+      const parts = [];
+      if (r.trainer_name) parts.push(`Entrenador: ${r.trainer_name}`);
+      if (r.gym_name) parts.push(`Gimnasio: ${r.gym_name}`);
+      const ok = $('code-ok');
+      ok.textContent = 'Código válido' + (parts.length ? ' · ' + parts.join(' · ') : '');
+      ok.style.display = 'block';
+      setTimeout(() => goStep(2), 700);
+    } catch (err) {
+      showError(err.message || 'No se pudo validar el código');
+    } finally {
+      btn.disabled = false; btn.textContent = 'Validar código';
+    }
+  }
+  $('reg-code').addEventListener('input', () => { validatedCode = null; $('code-ok').style.display = 'none'; });
+  $('reg-code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); checkCode(); } });
+
+  // ── Paso 2 ──
+  function nextFromAccount() {
+    hideError();
+    if (!val('reg-name') || !val('reg-user') || !val('reg-email') || !val('reg-phone') || !val('reg-birth'))
+      return showError('Completa todos los campos de la cuenta.');
+    if (!$('reg-email').checkValidity()) return showError('Correo inválido.');
+    const b = new Date(val('reg-birth') + 'T00:00:00');
+    if (isNaN(b) || b > new Date()) return showError('Fecha de nacimiento inválida.');
+    if ($('reg-pass').value.length < 8) return showError('La contraseña debe tener al menos 8 caracteres.');
+    if ($('reg-pass').value !== $('reg-pass2').value) return showError('Las contraseñas no coinciden.');
+    goStep(3);
+  }
+
+  // ── Paso 3 ──
+  function nextFromProfile() {
+    hideError();
+    const w = parseFloat(val('reg-weight')), h = parseFloat(val('reg-height'));
+    if (!val('reg-sex')) return showError('Selecciona tu sexo.');
+    if (!(w >= 20 && w <= 400)) return showError('Peso entre 20 y 400 kg.');
+    if (!(h >= 80 && h <= 260)) return showError('Estatura entre 80 y 260 cm.');
+    if (!val('reg-goal')) return showError('Escribe tu objetivo.');
+    goStep(4);
+  }
+
+  // ── Envío ──
+  const orNull = v => (v === '' ? null : v);
+  const numOrNull = v => (v === '' ? null : Number(v));
+  // El backend valida tipos: los opcionales vacíos se omiten en vez de enviarse como null
+  const compact = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
+
+  function buildPayload() {
+    const medico = { medical_conditions: orNull(val('reg-med-cond')), doctor_name: orNull(val('reg-doc-name')), doctor_phone: orNull(val('reg-doc-phone')) };
+    const biometrico = { resting_hr: numOrNull(val('reg-hr')), blood_pressure: orNull(val('reg-bp')), chronic_conditions: orNull(val('reg-chronic')), injuries: orNull(val('reg-injuries')) };
+    const experiencia = { experience_level: orNull(val('reg-level')), training_years: numOrNull(val('reg-years')), previous_sports: orNull(val('reg-sports')) };
+    const hasHealth = [...Object.values(medico), ...Object.values(biometrico)].some(v => v !== null);
+    const payload = {
+      code: validatedCode,
+      username: val('reg-user'), email: val('reg-email'), phone: val('reg-phone'),
+      password: $('reg-pass').value, full_name: val('reg-name'), birth_date: val('reg-birth'),
+      perfil: { sex: val('reg-sex'), weight_kg: Number(val('reg-weight')), height_cm: Number(val('reg-height')), goal: val('reg-goal') }
+    };
+    if (hasHealth) {
+      payload.medico = { ...compact(medico), consent: $('reg-consent').checked };
+      const bio = compact(biometrico);
+      if (Object.keys(bio).length) payload.biometrico = bio;
+    }
+    const exp = compact(experiencia);
+    if (Object.keys(exp).length) payload.experiencia = exp;
+    return { payload, hasHealth };
+  }
+
+  async function handleRegister(e) {
+    e.preventDefault(); hideError();
+    if (!validatedCode) { goStep(1); return showError('Valida tu código de acceso primero.'); }
+    const hr = val('reg-hr'), yrs = val('reg-years');
+    if (hr && !(+hr >= 30 && +hr <= 220)) return showError('FC en reposo entre 30 y 220.');
+    if (yrs && !(+yrs >= 0 && +yrs <= 80)) return showError('Años entrenando entre 0 y 80.');
+    const { payload, hasHealth } = buildPayload();
+    if (hasHealth && !$('reg-consent').checked)
+      return showError('Para guardar datos médicos o biométricos necesitas marcar la casilla de consentimiento (o deja esos campos vacíos).');
+    const btn = $('reg-btn');
+    btn.disabled = true; btn.textContent = 'Creando...';
+    try {
+      const user = await Auth.register(payload);
+      Auth.redirectByRole(user.role);
+    } catch (err) {
+      showError(err.message);
+      if (/c[oó]digo/i.test(err.message)) { validatedCode = null; }
+      btn.disabled = false; btn.textContent = 'Crear cuenta';
+    }
+  }
+</script>
+</body>
+</html>

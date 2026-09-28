@@ -1,0 +1,825 @@
+================================================================================
+                     INTO_TECNICA — DOCUMENTO TÉCNICO
+                          PROYECTO: POSSYS
+              Análisis Biomecánico con Inteligencia Artificial
+                          MODO: MONITOREO EN TIEMPO REAL
+================================================================================
+
+1. DESCRIPCIÓN GENERAL
+================================================================================
+
+El monitoreo en tiempo real de POSSYS analiza la postura del usuario durante
+ejercicios de fuerza usando la cámara del dispositivo móvil. El sistema extrae
+landmarks corporales con Google MediaPipe Pose, calcula ángulos articulares y
+detecta desviaciones biomecánicas en cada frame (30 fps), generando alertas
+visuales, auditivas y de voz sintetizada cuando se detectan patrones peligrosos.
+
+Además, el sistema carga patrones etiquetados por el usuario desde un servidor
+local y los compara en tiempo real contra los ángulos actuales para detectar
+posturas previamente identificadas como problemáticas.
+
+Ejercicios soportados:
+  - Sentadilla (squat)
+  - Peso muerto tradicional (deadlift)
+  - Peso muerto rumano (deadlift_rom)
+  - Zancada (lunge)
+  - Front squat (press)
+  - Press banca (press_banca)
+
+
+2. ARQUITECTURA DEL SISTEMA EN TIEMPO REAL
+================================================================================
+
+┌──────────────────────────────────────────────────────────────────────┐
+│                        FLUJO DE DATOS                                │
+│                                                                      │
+│  Cámara ──→ MediaPipe Pose ──→ 33 landmarks ──→ angle3Points()      │
+│                                                     │               │
+│                               ┌──────────────────────┤               │
+│                               ▼                      ▼               │
+│                     getKneeValgusScore()    getBackPosture()         │
+│                     getHipAngle()           getKneeConvergence()     │
+│                               │                      │               │
+│                               ▼                      ▼               │
+│                     Detección de 3              Detección de 3       │
+│                     frames consecutivos         frames consecutivos  │
+│                               │                      │               │
+│                               ▼                      ▼               │
+│                     Debounce 3s                  Debounce 3s         │
+│                               │                      │               │
+│                               └──────────┬───────────┘               │
+│                                          ▼                           │
+│                               checkPatternAlerts()                   │
+│                               (patrones CSV servidos)                │
+│                                          │                           │
+│                                          ▼                           │
+│                               showRealtimeAlert()                    │
+│                               playAlert() / speakAlert()             │
+│                               sendRealtimeAlert() → Entrenador       │
+│                               triggerStopProtocol()                  │
+└──────────────────────────────────────────────────────────────────────┘
+
+
+3. CAPTURA DE VIDEO Y CONFIGURACIÓN DE CÁMARA
+================================================================================
+
+Resolución de captura:  1280 × 720 px (720p)
+Frame rate:             30 fps
+Cámara por defecto:     Trasera (facingMode: 'environment')
+Cámara alternativa:     Frontal (facingMode: 'user') — flip con botón
+
+Constraints del navegador:
+  video: {
+    facingMode: STATE.cameraFacing,
+    width: { ideal: 1280 },
+    height: { ideal: 720 }
+  }
+
+Cámara MediaPipe:
+  width: 1280, height: 720
+  Se instancia con new Camera() del CDN de MediaPipe
+
+
+4. CONFIGURACIÓN DE MEDIAPIPE POSE
+================================================================================
+
+Framework:   Google MediaPipe Pose (versión 0.4, CDN jsdelivr)
+Ejecución:   100% en cliente (navegador), sin servidor de ML
+Modelo:      BlazePose (33 landmarks corporales en 2D y 3D)
+
+Parámetros configurados:
+  modelComplexity:        1   (modelo medio, balance precisión/rendimiento)
+  smoothLandmarks:        true (suavizado temporal de landmarks activado)
+  enableSegmentation:     false
+  smoothSegmentation:     false
+  minDetectionConfidence: 0.6  (60% — umbral mínimo para considerar detección)
+  minTrackingConfidence:  0.6  (60% — umbral mínimo para mantener rastreo)
+
+Landmarks detectados (33 puntos):
+  Nariz(0), ojos(1-6), orejas(7-8), boca(9-10),
+  Hombros(11-12), Codos(13-14), Muñecas(15-16),
+  Dedos(17-22), Pulgares(23-24), Caderas(23-24),
+  Rodillas(25-26), Tobillos(27-28), Talones(29-30),
+  Dedos de pie(31-32)
+
+
+5. MOTOR DE CÁLCULO BIOMECÁNICO
+================================================================================
+
+5.1 Función fundamental — angle3Points()
+--------------------------------------------------------------------------------
+  Calcula el ángulo en el punto B dado tres puntos A, B, C:
+
+    BA = A - B
+    BC = C - B
+    cos(θ) = dot(BA, BC) / (|BA| × |BC|)
+    θ = arccos(clamp(-1, 1, cos(θ))) × 180 / π
+
+  Retorna: ángulo en grados (0°-180°), redondeado al entero más cercano.
+  Protección: si alguna magnitud es 0, retorna 180° (extendido).
+
+  Complejidad: O(1) por llamada, < 1 ms por frame completo.
+
+5.2 Ángulos calculados por frame
+--------------------------------------------------------------------------------
+
+  Función getKneeValgusScore(lm):
+    - Rodilla izquierda:  angle3Points(cadera[23], rodilla[25], tobillo[27])
+    - Rodilla derecha:    angle3Points(cadera[24], rodilla[26], tobillo[28])
+    - Tobillo izquierdo:  angle3Points(rodilla[25], tobillo[27], pie[31])
+    - Tobillo derecho:    angle3Points(rodilla[26], tobillo[28], pie[32])
+    - Ratio:              |rodilla_izq.x - rodilla_der.x| / |cadera_izq.x - cadera_der.x|
+
+  Función getBackPosture(lm):
+    - Ángulo de torso:    |atan2(Δx_hombro_cadera, -Δy_hombro_cadera)| × 180/π
+    - Ángulo de cadera:   angle3Points(hombro_medio, cadera_media, rodilla_media)
+    - Ángulo de rodilla:  angle3Points(cadera_media, rodilla_media, tobillo_media)
+
+  Función getHipAngle(lm):
+    - Ángulo de cadera:   angle3Points(hombro_izq[11], cadera_izq[23], rodilla_izq[25])
+
+5.3 Coordenadas del torso
+--------------------------------------------------------------------------------
+  Hombro medio: ((lShoulder.x + rShoulder.x)/2, (lShoulder.y + rShoulder.y)/2)
+  Cadera media: ((lHip.x + rHip.x)/2,           (lHip.y + rHip.y)/2)
+  Rodilla media: ((lKnee.x + rKnee.x)/2,       (lKnee.y + rKnee.y)/2)
+  Tobillo medio: ((lAnkle.x + rAnkle.x)/2,     (lAnkle.y + rAnkle.y)/2)
+
+  dx = hombro_medio.x - cadera_media.x
+  dy = hombro_medio.y - cadera_media.y
+  torsoAngle = |atan2(dx, -dy)| × 180 / π
+
+
+6. SISTEMA DE DETECCIÓN DE DESVIACIONES (7 TIPOS)
+================================================================================
+
+6.1 VALGO DE RODILLA (tipo: "knee")
+--------------------------------------------------------------------------------
+  Detección principal — 4 ángulos simultáneos:
+    Todos deben estar dentro de la tolerancia (±3°) AL MISMO TIEMPO:
+      Rodilla izquierda:  164° ± 3°  → rango [161°, 167°]
+      Rodilla derecha:    180° ± 3°  → rango [177°, 183°]
+      Tobillo izquierdo:  153° ± 3°  → rango [150°, 156°]
+      Tobillo derecho:    175° ± 3°  → rango [172°, 178°]
+
+    Función de evaluación:
+      inRange(valor, objetivo) = |valor - objetivo| ≤ tolerancia
+
+    valgus = inRange(lKnee, 164) AND inRange(rKnee, 180)
+             AND inRange(lAnkle, 153) AND inRange(rAnkle, 175)
+
+  Detección auxiliar — Pies apuntándose entre sí (footInward):
+    Proyección de la punta de cada pie sobre el eje entre ambos tobillos.
+    Condición: ambas proyecciones > 0.02 (fracción del ancho de cuadro)
+    Landmarks: lFoot[31], rFoot[32], lAnkle[27], rAnkle[28]
+    Requiere: visibility > 0.3 en ambos pies
+
+  Detección auxiliar — Convergencia de rodillas (kneeConvergence):
+    Mantiene un buffer circular de 2000ms con muestras de:
+      - Ancho entre rodillas (kneeWidth)
+      - Posición Y de la cadera (hipY)
+
+    Condición:
+      1. Ha pasado al menos 600ms desde la referencia
+      2. La reducción del ancho ≥ 0.05 (fracción)
+      3. La cadera ha bajado ≥ 0.01 unidades (fase de bajada)
+
+    Ventana de convergencia: 600ms
+    Buffer de muestras:      2000ms
+    Caída mínima de ratio:   0.05
+    Descenso mínimo de cadera: 0.01
+
+    Nota: Solo se activa durante la fase de bajada (descenso de cadera).
+    Al subir, las rodillas se cierran de forma natural → se descarta.
+
+  El valgo se activa si CUALQUIERA de las 3 condiciones se cumple:
+    valgus OR footInward OR kneeConvergence
+
+6.2 ESPALDA ARQUEADA / TORSO INCLINADO (tipo: "back")
+--------------------------------------------------------------------------------
+  Determina si el ángulo de torso es excesivo según el ejercicio.
+
+  REGLA 1 — Torso inclinado:
+    Sentadilla/Zancada/Front Squat:  torsoAngle > 25°
+    Peso muerto tradicional:         torsoAngle > 50°
+    Peso muerto rumano:              torsoAngle > 60°
+    Press banca:                     DESACTIVADO (usuario acostado, torso ~84° normal)
+
+  REGLA 2 — Cadera adelanta al torso (solo sentadilla):
+    hipAngle > 155° AND torsoAngle > 10°
+    Detecta "butt wink" / ascenso con espalda
+
+  REGLA 3 — Peso muerto tradicional:
+    Rodillas extendidas (kneeAngle > 160°) AND torsoAngle > 50°
+    Rodillas flexionadas AND torsoAngle > 60°
+
+  REGLA 4 — Peso muerto rumano:
+    torsoAngle > 60° (independiente de rodillas)
+
+  Resultado: isArched = torsoArched OR hipRushArched OR deadliftArched
+  Etiqueta:  archReason (descripción de la causa detectada)
+
+6.3 ÁNGULO DE CADERA PELIGROSO (tipo: "hip", sin alerta visual dedicada)
+--------------------------------------------------------------------------------
+  Sentadilla:              hipAngle < 60° (muy cerrada)
+  Peso muerto (tradicional/romano):
+    hipAngle > 120° AND hipAngle < 150° (zona de riesgo en subida)
+  Press banca:             DESACTIVADO (cadera extendida ~160-176° es normal)
+
+  Solo se muestra el color del indicador (amarillo), no genera alerta sonora.
+
+6.4 PRESS BANCA — Adaptaciones especiales
+--------------------------------------------------------------------------------
+  Cuando STATE.currentExercise === 'press_banca':
+    - getBackPosture() retorna isArched = false SIEMPRE
+    - Alertas de valgo de rodilla: DESACTIVADAS
+    - Alertas de cadera: DESACTIVADAS
+    - Razón: el usuario está acostado en un banco, todos los ángulos son
+      significativamente diferentes (torso ~84°, caderas ~160-176°,
+      rodillas ~99-179°)
+
+  El sistema sigue detectando el tipo "back" para señalar codos abiertos,
+  pero la UI, audio e informe lo muestran como "Codos abiertos" en vez de
+  "Espalda arqueada".
+
+
+7. VALIDACIÓN TEMPORAL Y DEBOUNCE
+================================================================================
+
+7.1 Frames consecutivos
+--------------------------------------------------------------------------------
+  Antes de emitir una alerta, el sistema requiere 3 frames consecutivos
+  con la misma desviación detectada:
+
+    if (consecutiveAlerts[type] >= 3) → emitir alerta
+
+  Propósito: eliminar falsos positivos por oclusión, movimiento rápido
+  o frames aislados con landmarks inestables.
+
+7.2 Debounce temporal
+--------------------------------------------------------------------------------
+  Al emitir una alerta, se registra el timestamp. No se emitirá otra alerta
+  del mismo tipo hasta que pasen al menos 3000 ms:
+
+    if (now - alertDebounce[type] > 3000) → permitir nueva alerta
+
+  Esto evita el parpadeo de alertas y el exceso de audio repetitivo.
+
+7.3 Racha de alertas → Protocolo de alto
+--------------------------------------------------------------------------------
+  Se lleva un contador shownAlertStreak que se incrementa cada vez que
+  se muestra una alerta (knee o back).
+
+    if (shownAlertStreak >= 3) → triggerStopProtocol()
+
+  El contador se reinicia a 0 solo cuando el usuario mantiene postura
+  correcta durante 5000 ms sostenidos:
+
+    if (!valgoActivo && !isArched) {
+      if (!goodPostureSince) goodPostureSince = now;
+      if (now - goodPostureSince >= 5000) shownAlertStreak = 0;
+    } else {
+      goodPostureSince = null;  // reset si vuelve a mala postura
+    }
+
+
+8. SISTEMA DE PATRONES CSV (Etiquetado del usuario)
+================================================================================
+
+8.1 Flujo completo
+--------------------------------------------------------------------------------
+
+  PASO 1 — Creación de patrones (debug-angulos.html):
+    1. El usuario carga un video o usa la cámara en la herramienta de debug
+    2. Selecciona el ejercicio actual
+    3. Navega al frame deseado
+    4. Escribe una etiqueta (ej: "valgo_rodilla", "espalda_arqueada", "normal")
+    5. Presiona el botón de la etiqueta → captura todos los ángulos actuales
+    6. Se guarda localmente con: label, exercise, timeVideo, todos los ángulos,
+       ratio, tolerance, timestamp
+    7. Se envía automáticamente al servidor (POST /api/patrones)
+
+  PASO 2 — Almacenamiento en servidor (backend/server.js):
+    Endpoint: POST /api/patrones
+    Almacena en: dataset/patrones.csv
+    Formato CSV (v2, 16 columnas):
+      label,exercise,timeVideo,lKneeAngle,rKneeAngle,lAnkleAngle,
+      rAnkleAngle,lHipAngle,rHipAngle,lElbowAngle,rElbowAngle,
+      torsoAngle,backAngle,ratio,tolerance,timestamp
+    (Compatibilidad: las filas legadas de 14 columnas, sin codos, se siguen leyendo.)
+
+    Lógica de append:
+      1. Lee las filas existentes del archivo CSV
+      2. Parsea las filas nuevas del request
+      3. Deduplica por timestamp (última columna)
+      4. Escribe el resultado completo al archivo
+      5. Retorna: { ok: true, total: <total_registros> }
+
+    Endpoint: GET /api/patrones
+    Retorna: { csv: <contenido_csv>, count: <número_filas> }
+
+    Sirve archivos estáticos: GET /dataset/* → filesysystem
+
+  PASO 3 — Carga en la app (script.js):
+    Al iniciar la página, syncPatterns() ejecuta:
+      fetch('/api/patrones') → parseCSVToPatterns(csv) → cachedPatterns[]
+
+    Función parseCSVToPatterns():
+      - Divide el CSV por líneas y lee la cabecera
+      - Mapea cada fila por NOMBRE de columna (no por índice)
+      - Si una fila no coincide con la cabecera (archivo mezclado),
+        usa el esquema canónico de 16 o el legado de 14 según su longitud
+      - Retorna array de objetos: { label, exercise, timeVideo,
+        lKneeAngle, rKneeAngle, lAnkleAngle, rAnkleAngle,
+        lHipAngle, rHipAngle, lElbowAngle, rElbowAngle, torsoAngle,
+        backAngle, ratio, tolerance, timestamp }
+      - debug-angulos.html usa la misma función (sin parser dual)
+
+    cachedPatterns: array global en memoria, se recarga al refrescar la página.
+
+  PASO 4 — Monitoreo en tiempo real (checkPatternAlerts()):
+    Ejecutado en cada frame durante el monitoreo activo.
+    Filtrado de patrones:
+      1. label !== 'normal' (no alertar en posturas correctas)
+      2. exercise === STATE.currentExercise OR exercise === 'otro'
+         (solo comparar con patrones del ejercicio actual)
+
+8.2 Algoritmo de coincidencia — matchLabeledPattern()
+--------------------------------------------------------------------------------
+  Para cada ángulo en el patrón que no sea null y que el ángulo actual
+  tampoco sea null:
+
+    checks.push(|currentAngle - patternAngle| ≤ tolerance)
+
+  La tolerancia viene del patrón (por defecto 3°, configurable en debug).
+
+  Resultado:
+    matchCount = número de checks que pasaron
+    totalChecks = número total de checks realizados
+    match = matchCount ≥ ceil(totalChecks × 0.6)
+
+  Es decir, se requiere al menos 60% de los ángulos dentro de tolerancia
+  para considerar que el patrón coincide.
+
+  Si hay 0 checks válidos (todos los ángulos del patrón son null),
+  retorna false.
+
+  Ejemplo:
+    Patrón con 6 ángulos configurados → 4 de 6 deben coincidir (66.7%)
+    Patrón con 3 ángulos configurados → 2 de 3 deben coincidir (66.7%)
+    Patrón con 5 ángulos configurados → 3 de 5 deben coincidir (60%)
+
+8.3 Alerta de patrón CSV
+--------------------------------------------------------------------------------
+  Si hay coincidencia:
+    1. Se muestra alerta visual con el nombre de la etiqueta
+    2. Se reproduce sonido diferente al sistema de detección (triangle wave)
+    3. Se incrementa el contador correspondiente (knee o back)
+    4. Se aplica debounce de 4000 ms entre alertas CSV
+
+    De texto: "⚠️ VALGO RODILLA — CSV (squat) · Torso: 8° ·
+               Rodillas: 164/178° · Caderas: 168/172°"
+
+
+9. SISTEMA DE ALERTAS
+================================================================================
+
+9.1 Alerta visual (showRealtimeAlert)
+--------------------------------------------------------------------------------
+  Se renderiza un elemento HTML superpuesto sobre el video.
+  Se auto-elimina después de 4000 ms.
+
+  Tipos de alerta visual:
+
+  TIPO KNEE (valgo de rodilla):
+    Emoji:     🦵
+    Título:    "⚠️ VALGUS DE RODILLA"
+    Subtítulo: Varía según la razón detectada:
+      - pies:          "Los pies se apuntan entre sí (rotación interna)"
+      - juntando:      "Tus rodillas se están juntando"
+      - por defecto:   "Rodillas Izq X° · Der Y°. Alinea las rodillas con los pies"
+    Color:     Amarillo (#FACC15)
+    Contador:  Se incrementa rt-knee-count
+
+  TIPO BACK (espalda arqueada / codos abiertos):
+    Emoji:     🚨
+    Título:    Varía según ejercicio:
+      - squat:         "🚨 ESPALDA ARQUEADA"
+      - deadlift:      "🚨 ESPALDA REDONDEADA"
+      - deadlift_rom:  "🚨 ESPALDA ARQUEADA"
+      - lunge:         "🚨 ESPALDA ARQUEADA"
+      - press:         "🚨 ESPALDA ARQUEADA"
+      - press_banca:   "⚠️ CODOS ABIERTOS"
+    Subtítulo: La razón del diagnóstico (archReason)
+    Color:     Rojo (#FF4D4D)
+    Contador:  Se incrementa rt-back-count
+
+9.2 Alerta de audio — Tono sintético (playAlert)
+--------------------------------------------------------------------------------
+  Generada con Web Audio API (AudioContext).
+
+  TIPO KNEE — Tono de advertencia:
+    Tipo:     Sine wave
+    Frecuencia: 440 Hz → 880 Hz (rampa lineal en 150ms)
+    Ganancia: 0.6
+    Duración: 0.4s
+    Patrón:   Doble beep (se repite a los 500ms)
+
+  TIPO BACK — Tono de peligro:
+    Tipo:     Sawtooth wave
+    Frecuencia: 600 Hz → 200 Hz (rampa lineal descendente)
+    Ganancia: 0.5
+    Duración: 0.6s
+
+  TIPO CSV — Tono de patrón:
+    Tipo:     Triangle wave
+    Frecuencia: 520 Hz → 340 Hz (rampa lineal en 300ms)
+    Ganancia: 0.5
+    Duración: 0.35s
+
+  Debounce de audio: 3000 ms entre tonos del mismo tipo.
+
+9.3 Alerta de voz sintetizada (speakAlert)
+--------------------------------------------------------------------------------
+  Motor:     Web Speech API (SpeechSynthesisUtterance)
+  Idioma:    es-MX (español mexicano)
+  Velocidad: 1.1 (10% más rápido que normal)
+  Volumen:  0.9 (90%)
+
+  Textos adaptados por tipo Y ejercicio:
+
+  KNEE:
+    squat:    "¡Atención! Rodillas valgus detectadas. Alinea las rodillas con los pies."
+    deadlift: "¡Atención! Rodillas colapsando hacia adentro. Mantén las rodillas alineadas."
+    deadlift_rom: "¡Atención! Rodillas colapsando. Separa las rodillas al bajar."
+    lunge:    "¡Atención! Rodilla valgus en la zancada. Alinea la rodilla con el pie."
+    press:    "¡Atención! Rodillas valgus detectadas. Alinea las rodillas con los pies."
+    press_banca: "¡Atención! Rodillas valgus detectadas. Mantén las rodillas separadas."
+
+  BACK:
+    squat:    "¡Cuidado! Espalda arqueada detectada. Endereza el torso y sube el pecho."
+    deadlift: "¡Cuidado! Espalda redondeada. Mantén la espalda neutra al subir el peso."
+    deadlift_rom: "¡Cuidado! Espalda arqueada. Baja menos si pierdes la neutralidad."
+    lunge:    "¡Cuidado! Espalda arqueada. Mantén el torso erguido en la zancada."
+    press:    "¡Cuidado! Espalda arqueada. Endereza el torso y aprieta el core."
+    press_banca: "¡Cuidado! Codos muy abiertos. Baja los codos a ~75 grados."
+
+  CSV:
+    default:  "¡Atención! Patrón de postura problemática detectado. Revisa tu forma."
+
+  Protección: solo habla si no hay otra síntesis en curso (isSpeaking).
+  El speechSynthesis.cancel() se llama antes de cada nueva síntesis.
+
+
+10. PROTOCOLO DE ALTO (STOP)
+================================================================================
+
+  Condición: 3 alertas consecutivas del mismo tipo (shownAlertStreak ≥ 3)
+
+  Acciones:
+    1. Se pausa el monitoreo (STATE.isPaused = true)
+    2. Se muestra un overlay de stop sobre la UI
+    3. Se reproduce voz: "¡Alto! Se detectaron 3 alertas seguidas.
+       Detente por tu seguridad. El monitoreo se ha pausado."
+       (rate: 1.05, volume: 1.0)
+    4. Se envía alerta al entrenador vía WebSocket
+       (si el usuario está logueado y conectado)
+
+  Reinicio:
+    - El usuario puede reanudar manualmente (resumeMonitoring)
+    - Se resetea shownAlertStreak = 0
+    - Se resetea stopTriggered = false
+    - Se resetea goodPostureSince = null
+
+
+11. CÁLCULO DE PUNTUACIÓN (SCORE)
+================================================================================
+
+11.1 Score en tiempo real (por frame)
+--------------------------------------------------------------------------------
+  score = max(0, 100
+              - (kneeAlert ? 25 : 0)    // penalización por valgo
+              - (backAlert  ? 30 : 0)    // penalización por espalda/codos
+              - (hipAngle < 70 ? 10 : 0) // penalización por cadera cerrada
+             )
+
+  Se actualiza en cada frame con alerta y se muestra en el panel de reporte.
+
+11.2 Score de sesión completa (endSession)
+--------------------------------------------------------------------------------
+  totalAlerts = kneeAlerts + backAlerts
+  score = max(0, 100 - totalAlerts × 5)
+
+  Se guarda en el historial y se muestra en la página de historial.
+
+11.3 Score de progreso (updateHistoryPage)
+--------------------------------------------------------------------------------
+  Promedio de los últimos 30 scores:
+    avgScore = sum(scores) / count(scores)
+
+  Sub-scores por tipo (últimas 10 sesiones):
+    kneeScore = max(0, 100 - (totalKneeAlerts / numSessions × 10))
+    backScore = max(0, 100 - (totalBackAlerts / numSessions × 10))
+    hipScore  = avgScore × 0.9
+
+
+12. RENDERIZADO DEL ESQUELETO
+================================================================================
+
+  Función drawPose(ctx, landmarks, kneeAlert, backAlert, canvasW, canvasH)
+
+  Conexiones dibujadas (POSE_CONNECTIONS):
+    [11,12], [11,13], [13,15], [12,14], [14,16],     // brazos
+    [11,23], [12,24], [23,24],                          // torso
+    [23,25], [24,26], [25,27], [26,28],                 // piernas
+    [27,29], [28,30], [29,31], [30,32]                  // pies
+
+  Colores de conexiones:
+    - Sin alerta: verde (#00B050, opacity 0.9)
+    - Alerta de rodilla: amarillo (#FACC15, opacity 0.9)
+    - Alerta de espalda: rojo (#FF4D4D, opacity 0.9)
+
+  Articulaciones dibujadas:
+    Radio: 5px
+    Solo si visibility > 0.3
+    Color:
+      - Rodillas y tobillos en alerta de rodilla: amarillo
+      - Hombros y caderas en alerta de espalda: rojo
+      - Todo lo demás: verde
+    Borde: blanco, 1.5px, opacity 0.5
+
+
+13. DURACIÓN Y CICLO DE LA SESIÓN
+================================================================================
+
+  COUNTDOWN_SECONDS = 15 (cuenta regresiva antes de analizar)
+
+  Flujo:
+    1. toggleRecording() → startCountdown()
+    2. Cuenta regresiva 15s con anillo circular animado
+    3. Colores del anillo: verde(>8s) → amarillo(>4s) → rojo(≤4s)
+    4. beginRecording() → resetea contadores, inicia monitoreo
+    5. onPoseResults() se ejecuta en cada frame (30 fps)
+    6. toggleRecording() de nuevo → endSession()
+    7. Calcula score, guarda en historial local y backend
+
+  Frames por sesión (15 segundos):
+    30 fps × 15s = ~450 frames
+    Cada frame: 33 landmarks × 10+ ángulos calculados = ~330 cálculos
+
+
+14. HISTORIAL Y PERSISTENCIA
+================================================================================
+
+  Almacenamiento local (localStorage):
+    possys_history: Últimas 50 sesiones (array de objetos)
+    possys_scores:  Últimos 30 scores (array de enteros)
+
+  Objeto de sesión guardado:
+    {
+      id, date, time, exercise, duration, score,
+      kneeAlerts, backAlerts, log: [...realtimeLog],
+      type: 'realtime'
+    }
+
+  Persistencia en servidor (si el usuario está logueado):
+    POST /api/sessions → guarda sesión con exercise, duration, score,
+                      knee_alerts, back_alerts, frames_analyzed,
+                      alert_details y, si existe, ticket_code
+                      (source siempre 'mobile')
+    POST /api/alerts/realtime → alerta individual al entrenador
+
+  Atribución al entrenador (v2, decisión D2):
+    - Con ticket_code: el servidor toma entrenador y modo del ticket.
+    - Sin ticket: si el usuario tiene un único entrenador asignado válido
+      → trainer_mode='assigned'; si no tiene → 'unsupervised'.
+    - Solo las sesiones 'assigned' afectan el rating del entrenador.
+      'on_duty' (aceptó una solicitud) y 'unsupervised' no lo afectan.
+    - Si la estación ya reclamó el ticket (status 'claimed'), el guardado
+      móvil con ese ticket responde 409 y la app lo avisa.
+
+
+15. COMUNICACIÓN CON ENTRENADOR (WebSocket)
+================================================================================
+
+  Si el usuario está autenticado, cada alerta se envía al servidor:
+    POST /alerts/realtime
+    {
+      alert_type: 'knee' | 'back' | 'stop',
+      detail:     texto descriptivo de la alerta,
+      exercise:   ejercicio actual,
+      ticket_code: código del ticket activo (opcional)
+    }
+
+  El servidor persiste la alerta y después la empuja por WebSocket
+  (mensaje 'new_alert') al entrenador autorizado por el ticket, la sesión
+  o la asignación. Sin entrenador ('unsupervised') se guarda sin push.
+  Throttle en servidor: 1 alerta por (sesión/ticket, tipo) cada 3 s y
+  60 por minuto por usuario.
+
+  En el protocolo de alto, se envía additionally:
+    detail: "Se detuvo el monitoreo tras 3 alertas consecutivas"
+
+
+16. RESUMEN DE UMBRALES Y CONSTANTES
+================================================================================
+
+  UMBRALES DE DETECCIÓN:
+  ┌──────────────────────────────────┬──────────────┬───────────────┐
+  │ Parámetro                        │ Valor        │ Referencia    │
+  ├──────────────────────────────────┼──────────────┼───────────────┤
+  │ Tolerancia de ángulos            │ ±3°          │ debug tool    │
+  │ Frames consecutivos mínimos      │ 3 frames     │ ~100ms        │
+  │ Debounce entre alertas           │ 3000ms       │ script.js     │
+  │ Debounce entre alertas CSV       │ 4000ms       │ script.js     │
+  │ Postura correcta para reiniciar  │ 5000ms       │ script.js     │
+  │ Alertas para protocolo de alto   │ 3 seguidas   │ STOP_ALERT_LIMIT │
+  │ Umbral valgo: rodilla izq        │ 164° ± 3°    │ calibración   │
+  │ Umbral valgo: rodilla der        │ 180° ± 3°    │ calibración   │
+  │ Umbral valgo: tobillo izq        │ 153° ± 3°    │ calibración   │
+  │ Umbral valgo: tobillo der        │ 175° ± 3°    │ calibración   │
+  │ Pies inward mínimo               │ 0.02 fracción│ debug tool    │
+  │ Convergencia rodillas            │ 0.05 caída   │ debug tool    │
+  │ Ventana convergencia             │ 600ms        │ script.js     │
+  │ Buffer de muestras rodilla       │ 2000ms       │ script.js     │
+  │ Descenso cadera mínimo           │ 0.01 unidades│ script.js     │
+  │ Torso inclinado (sentadilla)     │ > 25°        │ script.js     │
+  │ Torso inclinado (peso muerto)    │ > 50°        │ script.js     │
+  │ Torso inclinado (PM rumano)      │ > 60°        │ script.js     │
+  │ Cadera peligrosa (sentadilla)    │ < 60°        │ script.js     │
+  │ Cadera riesgo (peso muerto)      │ 120°-150°    │ script.js     │
+  │ Penalización rodilla (score)     │ -25 pts      │ script.js     │
+  │ Penalización espalda (score)     │ -30 pts      │ script.js     │
+  │ Penalización cadera (score)      │ -10 pts      │ script.js     │
+  │ Score por sesión (penalización)  │ -5 pts/alerta│ script.js     │
+  │ Match mínimo de patrones CSV     │ 60% de checks│ script.js     │
+  └──────────────────────────────────┴──────────────┴───────────────┘
+
+  MEDIAPIPE:
+  ┌──────────────────────────────────┬──────────────┬───────────────┐
+  │ Parámetro                        │ Valor        │ Referencia    │
+  ├──────────────────────────────────┼──────────────┼───────────────┤
+  │ Model complexity                  │ 1 (medio)    │ MediaPipe     │
+  │ Min detection confidence          │ 0.6 (60%)   │ MediaPipe     │
+  │ Min tracking confidence           │ 0.6 (60%)   │ MediaPipe     │
+  │ Smooth landmarks                  │ true         │ MediaPipe     │
+  │ Landmarks totales                 │ 33           │ BlazePose     │
+  │ Resolución de captura             │ 1280×720     │ cámara        │
+  │ Frame rate                        │ 30 fps       │ cámara        │
+  └──────────────────────────────────┴──────────────┴───────────────┘
+
+  ALMACENAMIENTO DE PATRONES:
+  ┌──────────────────────────────────┬──────────────┬───────────────┐
+  │ Parámetro                        │ Valor        │ Referencia    │
+  ├──────────────────────────────────┼──────────────┼───────────────┤
+  │ Archivo CSV                      │ patrones.csv │ servidor      │
+  │ Endpoint POST                    │ /api/patrones│ server.js     │
+  │ Endpoint GET                     │ /api/patrones│ server.js     │
+  │ Límite JSON                      │ 5 MB         │ server.js     │
+  │ Campos por patrón                │ 14           │ CSV schema    │
+  │ Deduplicación                    │ por timestamp│ server.js     │
+  │ Tolerancia por defecto           │ 3°           │ debug tool    │
+  │ Umbral de coincidencia           │ 60%+ checks  │ script.js     │
+  │ Filtrado por ejercicio           │ Sí           │ script.js     │
+  │ Patrón "normal"                  │ Se excluye   │ script.js     │
+  └──────────────────────────────────┴──────────────┴───────────────┘
+
+
+17. REFERENCIAS BIBLIOGRÁFICAS
+================================================================================
+
+  [1]  Goodfellow, I., Bengio, Y., & Courville, A. (2016). Deep Learning.
+       MIT Press. Referencia fundamental de redes neuronales profundas.
+
+  [2]  Wang, Y., et al. (2021). AI-based exercise correction system.
+       Applied to real-time biomechanical feedback.
+
+  [3]  NIAMS / Instituto Nacional de Artritis y Enfermedades Musculoesqueléticas
+       y de la Piel (2023). Prevención de lesiones en ejercicios de fuerza.
+
+  [4]  PMC (2024). Análisis postural biomecánico con visión por computadora.
+
+  [5]  McGill, S. M. (2007). Low Back Disorders: Evidence-Based Prevention
+       and Rehabilitation. Human Kinetics.
+
+  [6]  Schoenfeld, B. J. (2010). The mechanisms of muscle hypertrophy and
+       their application to resistance training. JSCR.
+
+  [7]  Bell, D. R., et al. (2008). Weightlifting shoes and squat kinematics.
+
+  [8]  Myer, G. D., et al. (2010). Asymmetrical loading in bilateral squats.
+
+  [9]  Hartmann, H., et al. (2013). Load on the lumbar spine during
+       squatting exercises. JSCR.
+
+  [10] Escamilla, R. F. (2001). Knee biomechanics of the dynamic squat.
+       Clinical Biomechanics.
+
+  [11] Google MediaPipe Pose. Documentación oficial del framework de
+       detección de postura humana.
+
+  [12] LFPDPPP (DOF 2010). Ley Federal de Protección de Datos Personales
+       en Posesión de los Particulares.
+
+  [13] Ley General de Salud (DOF 2023). Legislación sanitaria mexicana.
+
+
+================================================================================
+                        FIN DEL DOCUMENTO TÉCNICO
+================================================================================
+
+
+18. ROLES Y VISTAS (v2)
+================================================================================
+
+  Rol          Página             Qué hace
+  -----------  -----------------  -----------------------------------------------
+  superadmin   superadmin.html    Gimnasios, usuarios, roles. ALTA DE ENTRENADORES
+                                  (nombre, teléfono, correo, contraseña, fecha de
+                                  nacimiento, certificado opcional, gimnasio). Al
+                                  dar de alta genera su código reutilizable.
+  admin        admin.html         Admin de UN gimnasio: ranking de entrenadores,
+                                  asignar usuarios a entrenadores de su gimnasio,
+                                  emitir/revocar códigos de acceso del gimnasio.
+                                  No crea ni promueve entrenadores.
+  trainer      trainer.html       Toggle "Disponible", bandeja de solicitudes en
+                                  turno (aceptar/rechazar), alertas en tiempo
+                                  real, sus usuarios, su código de registro
+                                  (copiar / generar nuevo).
+  user         index.html         Inicio, Cámara, Progreso, Perfil (4 pestañas).
+
+  Renombres respecto a v1: admin → superadmin, gym_admin → admin.
+  admin.html (v1) → superadmin.html;  gym-admin.html (v1) → admin.html.
+  login.html redirige por rol (Auth.redirectByRole en src/modules/auth.js).
+
+  Entrenador activo (D3) = is_available = true  Y  WebSocket abierto.
+  El toggle solo se habilita tras recibir {"type":"connected"}; al cerrarse
+  el último WebSocket el servidor lo vuelve no disponible.
+
+
+19. REGISTRO CON CÓDIGO (v2)
+================================================================================
+
+  Alta de usuario SOLO por autoregistro con código (D4/D5). Formato del
+  código: 4 letras - 4 dígitos (ej. ABCD-1234), sin distinguir mayúsculas.
+  Cada entrenador tiene un código reutilizable; el admin emite códigos de
+  gimnasio. El gimnasio y la asignación se heredan del código.
+
+  login.html → pestaña "Registrarse", 4 pasos:
+    1. Código     POST /api/codes/validate → {valid, trainer_name?, gym_name?}
+    2. Cuenta     nombre, usuario, correo, teléfono, nacimiento, contraseña (≥8)
+    3. Perfil     OBLIGATORIO: sexo, peso (20–400 kg), estatura (80–260 cm),
+                  objetivo
+    4. Opcional   Médico / Biométricos / Experiencia + aviso de privacidad y
+                  casilla de consentimiento (LFPDPPP). La casilla es
+                  obligatoria solo si se llena algún dato médico o biométrico.
+  POST /api/auth/register → {token, user}. El rol siempre es 'user'.
+  Los campos opcionales vacíos se omiten del cuerpo.
+
+  El perfil se edita después desde Perfil → "Editar mi perfil"
+  (GET/PUT /api/auth/me).
+
+
+20. FLUJO DE INICIO DE ENTRENAMIENTO Y ESTACIÓN (v2 · Revisión 2)
+================================================================================
+
+  Principio: la ESTACIÓN muestra el QR; el TELÉFONO lo escanea.
+  Módulo web: src/modules/training_flow.js (TrainFlow).
+
+  Estación libre (Estacion/main.py):
+    Muestra QR grande + código de 6 dígitos + nombre de la estación.
+    El QR contiene  http://<IP-PC>:3000/index.html?station=<código>
+    (PUBLIC_URL en backend/.env o IP LAN detectada). Código válido 10 min.
+
+  Teléfono:
+    1. Escanea con la cámara normal → se abre index.html?station=XXXXXX.
+       Si no hay sesión, pasa por login/registro y vuelve al flujo.
+       Alternativa: "Comenzar entrenamiento" y teclear el código.
+       GET /api/station/pairing/:code → {valid, station_name}
+       (409 station_busy si otra persona la tiene reservada).
+    2. Elige entrenador activo (GET /api/trainer/active) o entrena sin él:
+       POST /api/station/tickets {exercise, trainer_id?|accept_unsupervised,
+                                  station_code}
+         201 → turno ligado a esa estación (mode assigned|unsupervised)
+         409 trainer_unavailable (offline | request_required) → lista de
+             activos y "Solicitar":
+       POST /api/trainer-requests {trainer_id, exercise, station_code}
+         La estación queda apartada ('reserved_request') hasta 5 min.
+         Aceptada → WS 'request_accepted' → turno on_duty en esa estación.
+         Rechazo/expiración → WS 'request_updated'; la estación muestra un
+         QR nuevo y hay que volver a escanear.
+    3. Pantalla "Ve a <estación>": estado del turno por polling
+       GET /api/station/tickets/:code (4 s) + WS 'ticket_updated' y
+       'session_saved': waiting → claimed → done.
+       "Cancelar mi turno" → DELETE /api/station/tickets/:code.
+
+  Estación con turno: confirma usuario / entrenador / ejercicio →
+  Comenzar → countdown 15 s con Saltar → monitoreo con dos cámaras →
+  guarda el resultado → vuelve a mostrar un QR nuevo.
+
+  La pestaña Cámara del teléfono sigue funcionando sola (sin estación);
+  esas sesiones se atribuyen al entrenador asignado o quedan sin
+  entrenador.
+
+  Eliminado en v2: la vista estación web (estacion.html/js/css) y el
+  análisis de video (video_analysis_real.js y la pestaña Video).

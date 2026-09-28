@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="description" content="POSSYS · Análisis biomecánico en tiempo real">
+<title>POSSYS · Análisis biomecánico</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="img/possyslogo.svg">
+<link rel="apple-touch-icon" href="img/possyslogo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="style/ui.css?v=1">
+<link rel="stylesheet" href="style/app.css?v=1">
+</head>
+<body>
+
+<!-- Splash: el logo pasa de estar de pie a hacer una sentadilla -->
+<div id="splash" aria-hidden="true">
+  <div class="squat-logo">
+    <img src="img/possyslogo2.svg" alt="" class="squat-up">
+    <img src="img/possyslogo.svg" alt="" class="squat-down">
+  </div>
+  <div class="brand-name splash-name">P<span>OSS</span>YS</div>
+  <p class="splash-tag">Análisis biomecánico</p>
+</div>
+
+<div id="app" class="app-shell" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <img src="img/possyslogo.svg" alt="" class="brand-logo">
+      <span class="brand-name">P<span>OSS</span>YS</span>
+    </div>
+    <button class="avatar topbar-avatar" id="topbar-avatar" data-go="profile" aria-label="Ir a mi perfil" hidden></button>
+  </header>
+
+  <main class="app-main">
+    <!-- ═════════ INICIO ═════════ -->
+    <section id="home-page" class="page active" aria-labelledby="hello">
+      <div class="page-inner">
+        <h1 class="hello" id="hello">Hola, <span id="hello-name">Atleta</span></h1>
+        <p class="muted">Entrena con alertas en tiempo real para cuidar rodillas y espalda.</p>
+
+        <div class="notice notice-info" id="login-hint" hidden>
+          <svg class="icon" aria-hidden="true"><use href="img/icons.svg#info"/></svg>
+          <span>Estás usando POSSYS sin cuenta: tus sesiones se guardan solo en este teléfono. <a href="/login.html">Inicia sesión</a> para usar las estaciones y ver tu progreso.</span>
+        </div>
+
+        <button type="button" class="ticket-banner" id="train-ticket-badge" onclick="TrainFlow.start()" hidden>
+          <svg class="icon" aria-hidden="true"><use href="img/icons.svg#monitor"/></svg>
+          <span class="ticket-text grow"></span>
+          <svg class="icon" aria-hidden="true"><use href="img/icons.svg#chevron-right"/></svg>
+        </button>
+
+        <div class="actions">
+          <button type="button" class="action action-primary" onclick="TrainFlow.start()">
+            <span class="action-icon"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#qr"/></svg></span>
+            <span class="action-title">Comenzar entrenamiento</span>
+            <span class="action-desc">Conéctate a una estación con su QR o código</span>
+          </button>
+          <button type="button" class="action" data-go="camera">
+            <span class="action-icon"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#camera"/></svg></span>
+            <span class="action-title">Analizar con el teléfono</span>
+            <span class="action-desc">Usa la cámara de este dispositivo</span>
+          </button>
+        </div>
+
+        <div class="stat-row">
+          <div class="stat-box"><div class="stat-val" id="stat-sessions">…</div><div class="stat-lbl">Sesiones</div></div>
+          <div class="stat-box"><div class="stat-val is-brand" id="stat-score">…</div><div class="stat-lbl">Score</div></div>
+          <div class="stat-box"><div class="stat-val" id="stat-alerts">…</div><div class="stat-lbl">Alertas</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Últimos 7 días</div>
+              <div class="card-sub" id="week-summary">Cargando…</div>
+            </div>
+            <button class="btn btn-ghost btn-sm" data-go="history">Ver progreso</button>
+          </div>
+          <div class="week-chart" id="weekly-chart" role="img" aria-label="Score promedio por día en los últimos 7 días"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════ CÁMARA ═════════ -->
+    <section id="camera-page" class="page page-camera" aria-label="Análisis con la cámara">
+      <div id="camera-container">
+        <video id="video" autoplay muted playsinline></video>
+        <canvas id="canvas-overlay"></canvas>
+
+        <!-- Tutorial -->
+        <div id="camera-tutorial" class="cam-tutorial" hidden>
+          <div class="cam-tutorial-card">
+            <h2>Antes de empezar</h2>
+            <ul class="tips">
+              <li><svg class="icon" aria-hidden="true"><use href="img/icons.svg#user"/></svg><div><b>De frente</b> se evalúan las rodillas; <b>de lado</b>, el tronco.</div></li>
+              <li><svg class="icon" aria-hidden="true"><use href="img/icons.svg#maximize"/></svg><div>Todo tu cuerpo debe verse, de la cabeza a los pies (2 a 3 m).</div></li>
+              <li><svg class="icon" aria-hidden="true"><use href="img/icons.svg#phone"/></svg><div>Apoya el teléfono a la altura de la cadera, fijo.</div></li>
+              <li><svg class="icon" aria-hidden="true"><use href="img/icons.svg#sun"/></svg><div>Buena luz de frente, sin contraluz.</div></li>
+            </ul>
+            <img src="img/camera_guide.png" alt="Ejemplo de colocación del teléfono" class="tutorial-img" loading="lazy">
+            <button class="btn btn-primary btn-block" onclick="Monitor.closeTutorial(false)">Abrir cámara</button>
+            <button class="btn btn-ghost btn-block" onclick="Monitor.closeTutorial(true)">No volver a mostrar</button>
+          </div>
+        </div>
+
+        <!-- Conteo regresivo -->
+        <div id="countdown-overlay" hidden>
+          <div class="countdown-ring">
+            <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="54"/><circle class="ring-fg" id="ring-progress" cx="60" cy="60" r="54"/></svg>
+            <span id="countdown-number">15</span>
+          </div>
+          <p>Colócate en posición</p>
+          <button class="btn btn-secondary btn-sm" onclick="Monitor.skipCountdown()">Empezar ya</button>
+        </div>
+
+        <div class="cam-top">
+          <div class="cam-status" role="status"><span class="status-dot" id="status-dot" data-state="warn"></span><span id="status-text">Preparando cámara…</span></div>
+          <span class="cam-fps" id="fps-display">-- fps</span>
+        </div>
+
+        <div class="cam-report" aria-label="Resumen en vivo">
+          <div><span>Rodillas</span><b id="rt-knee-count">0</b></div>
+          <div><span>Tronco</span><b id="rt-back-count">0</b></div>
+          <div><span>Score</span><b id="rt-score">--</b></div>
+          <div><span>Cuadros</span><b id="rt-frames">0</b></div>
+        </div>
+
+        <div class="cam-alerts" id="alert-overlay" aria-live="assertive"></div>
+
+        <div class="notice notice-warn cam-help" id="camera-help" hidden>
+          <svg class="icon" aria-hidden="true"><use href="img/icons.svg#lock"/></svg>
+          <span>El navegador solo permite la cámara con conexión segura. Abre POSSYS con la dirección <b>https</b> que muestra la estación.</span>
+        </div>
+
+        <div class="cam-bottom">
+          <div class="cam-metrics">
+            <div class="cam-metric"><b id="metric-knee">--</b><span id="metric-knee-lbl">Ángulo rodilla</span></div>
+            <div class="cam-metric"><b id="metric-hip">--</b><span id="metric-hip-lbl">Rod./tobillos</span></div>
+            <div class="cam-metric"><b id="metric-torso">--</b><span>Tronco</span></div>
+          </div>
+          <div class="cam-controls">
+            <button class="cam-btn" onclick="Monitor.flipCamera()" aria-label="Cambiar cámara"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#flip"/></svg></button>
+            <button class="cam-rec" id="rec-btn" onclick="Monitor.toggleRecording()" aria-label="Iniciar análisis"><svg class="icon icon-lg" aria-hidden="true"><use href="img/icons.svg#play"/></svg></button>
+            <button class="cam-chip" id="exercise-chip" onclick="Monitor.openExercisePicker()" aria-label="Elegir ejercicio"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═════════ PROGRESO ═════════ -->
+    <section id="history-page" class="page" aria-label="Progreso">
+      <div class="page-inner">
+        <div class="card score-card">
+          <div class="score-ring">
+            <svg viewBox="0 0 140 140" aria-hidden="true"><circle class="score-track" cx="70" cy="70" r="58"/><circle id="score-arc" class="score-arc" cx="70" cy="70" r="58"/></svg>
+            <div class="score-ring-val"><b id="overall-score">--</b><span>Score</span></div>
+          </div>
+          <div class="grow">
+            <div class="card-title">Promedio de tus últimas 10 sesiones</div>
+            <p class="card-sub">100 menos 5 puntos por cada alerta de técnica.</p>
+          </div>
+        </div>
+
+        <div class="section-title">Técnica en tus últimas 20 sesiones</div>
+        <div class="card">
+          <div class="progress-row"><div class="progress-head"><span>Sesiones sin alertas de rodilla</span><b id="prog-knee-pct">–</b></div><div class="progress"><span id="prog-knee"></span></div></div>
+          <div class="progress-row"><div class="progress-head"><span>Sesiones sin alertas de tronco</span><b id="prog-back-pct">–</b></div><div class="progress"><span id="prog-back"></span></div></div>
+          <div class="progress-row mb-0"><div class="progress-head"><span>Sesiones completamente limpias</span><b id="prog-clean-pct">–</b></div><div class="progress"><span id="prog-clean"></span></div></div>
+        </div>
+
+        <div class="section-title">Historial</div>
+        <div class="card list-card" id="history-list"></div>
+
+        <div class="section-title">Logros</div>
+        <div class="card list-card" id="achievements"></div>
+      </div>
+    </section>
+
+    <!-- ═════════ PERFIL ═════════ -->
+    <section id="profile-page" class="page" aria-label="Perfil">
+      <div class="page-inner">
+        <div class="profile-head">
+          <div class="avatar avatar-lg" id="profile-avatar">?</div>
+          <div class="profile-name" id="profile-name">Invitado</div>
+          <div class="muted small" id="profile-role"></div>
+        </div>
+
+        <div class="row-group">
+          <button class="row-link" id="row-edit-profile" onclick="ProfileEdit.open()" hidden>
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#edit"/></svg><span class="row-label">Editar mi perfil</span>
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#chevron-right"/></svg>
+          </button>
+          <label class="row-link">
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#volume"/></svg><span class="row-label">Alertas de voz</span>
+            <span class="switch"><input type="checkbox" id="voice-toggle" onchange="App.toggleVoice(this.checked)"><span class="slider"></span></span>
+          </label>
+          <button class="row-link" onclick="App.exportCSV()">
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#download"/></svg><span class="row-label">Exportar historial (CSV)</span>
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#chevron-right"/></svg>
+          </button>
+        </div>
+
+        <div class="row-group">
+          <button class="row-link" onclick="App.showDocs()">
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#book"/></svg>
+            <span class="row-label">Cómo se analiza tu técnica<span class="row-value">Documentación, fuentes y créditos</span></span>
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#chevron-right"/></svg>
+          </button>
+          <button class="row-link" onclick="window.open('legal.html', '_blank', 'noopener,noreferrer')">
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#shield"/></svg>
+            <span class="row-label">Políticas y privacidad<span class="row-value">Datos personales, uso y marco legal</span></span>
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#chevron-right"/></svg>
+          </button>
+        </div>
+
+        <div class="row-group">
+          <button class="row-link" id="row-panel" onclick="App.openPanel()" hidden>
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#shield"/></svg><span class="row-label">Panel</span>
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#chevron-right"/></svg>
+          </button>
+          <button class="row-link" id="row-auth" onclick="App.authAction()">
+            <svg class="icon" aria-hidden="true"><use href="img/icons.svg#log-in"/></svg><span class="row-label">Iniciar sesión</span>
+          </button>
+        </div>
+
+        <p class="legal">POSSYS da retroalimentación de técnica para el acondicionamiento físico. No es un dispositivo médico ni sustituye la supervisión de un entrenador o profesional de la salud.</p>
+      </div>
+    </section>
+
+    <!-- ═════════ DOCUMENTACIÓN ═════════ -->
+    <section id="docs-page" class="page" aria-labelledby="docs-title">
+      <div class="page-inner docs">
+        <button class="btn btn-ghost btn-sm back-btn" data-go="profile"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#arrow-left"/></svg>Perfil</button>
+        <h1 id="docs-title">Cómo se analiza tu técnica</h1>
+        <p class="muted">Qué mide POSSYS, en qué se basa cada alerta y quién hizo las herramientas que usamos.</p>
+
+        <nav class="toc" aria-label="Contenido">
+          <a href="#doc-flujo">1. Del video a la alerta</a>
+          <a href="#doc-rodilla">2. Rodillas (valgo)</a>
+          <a href="#doc-tronco">3. Tronco y cadera</a>
+          <a href="#doc-tiempo">4. Cuándo suena una alerta</a>
+          <a href="#doc-validacion">5. Validación</a>
+          <a href="#doc-limites">6. Límites</a>
+          <a href="#doc-refs">7. Referencias</a>
+          <a href="#doc-creditos">8. Créditos de software</a>
+          <a href="#doc-privacidad">9. Privacidad y uso responsable</a>
+        </nav>
+
+        <h2 id="doc-flujo">1. Del video a la alerta</h2>
+        <ol class="flow">
+          <li><b>Cámara.</b> La estación usa dos cámaras (frontal y lateral); el teléfono, una.</li>
+          <li><b>Estimación de pose.</b> MediaPipe Pose (modelo BlazePose de Google) ubica 33 puntos del cuerpo por cuadro, en 2D y en 3D aproximado (Bazarevsky et al., 2020).</li>
+          <li><b>Filtrado.</b> Se descartan puntos con visibilidad menor a 0.5 y se suaviza el ruido con una mediana de 5 cuadros y el filtro One Euro (Casiez et al., 2012).</li>
+          <li><b>Vista.</b> El sistema detecta si la cámara está de frente, de lado o en diagonal. Cada regla solo se evalúa en la vista que la permite.</li>
+          <li><b>Repetición.</b> Se sigue la altura de la cadera (o de los hombros en peso muerto) respecto a la postura de pie para saber cuándo empieza, llega al fondo y termina cada repetición.</li>
+          <li><b>Reglas.</b> Las métricas de la sección 2 y 3 se comparan con sus umbrales.</li>
+          <li><b>Alerta.</b> Aviso visual y de voz, registro en tu sesión y notificación a tu entrenador.</li>
+        </ol>
+
+        <h2 id="doc-rodilla">2. Rodillas: valgo dinámico</h2>
+        <p>El valgo es cuando la rodilla se va hacia dentro al flexionarla. Se asocia con mayor carga en el ligamento cruzado anterior (Hewett et al., 2005). Se evalúa con la cámara <b>de frente</b>:</p>
+        <dl class="metrics">
+          <dt>FPPA · ángulo de proyección en el plano frontal</dt>
+          <dd>Ángulo cadera‑rodilla‑tobillo visto de frente; es la medida 2D más usada en clínica para el valgo (Willson y Davis, 2008; Munro, Herrington y Carolan, 2012). <span class="rule">Alerta si la rodilla se desvía hacia dentro 12° o más.</span></dd>
+          <dt>KASR · separación de rodillas entre separación de tobillos</dt>
+          <dd>Mizner et al. (2012). <span class="rule">Alerta si baja de 0.90 con al menos 30 % de profundidad y las rodillas no se abrieron respecto a tu postura de pie, o si cae 20 % o más.</span></dd>
+        </dl>
+        <p class="small muted">Los ángulos se calculan en píxeles reales de la imagen y el lado interno se define respecto a la línea media del cuerpo, así que funcionan aunque la imagen esté espejada.</p>
+
+        <h2 id="doc-tronco">3. Tronco y cadera</h2>
+        <p>Se evalúa con la cámara <b>de lado o en diagonal</b>, usando los puntos 3D calibrados con tu postura de pie para que la inclinación de la cámara no afecte el ángulo.</p>
+        <dl class="metrics">
+          <dt>Sentadilla y zancada · tronco frente a tibia</dt>
+          <dd>La guía de entrenamiento es mantener el tronco aproximadamente paralelo a la tibia (Schoenfeld, 2010). <span class="rule">Alerta si el tronco se inclina 15° más que la tibia con la rodilla por debajo de 130°.</span></dd>
+          <dt>Cadera que se dispara al subir</dt>
+          <dd><span class="rule">Alerta si, al subir, el tronco se inclina 8° más que en el fondo cuando la cadera ya subió 10 %.</span></dd>
+          <dt>Peso muerto</dt>
+          <dd><span class="rule">Convencional: tronco a más de 60° de la vertical con las rodillas casi extendidas (más de 150°). Rumano: más de 85°.</span></dd>
+        </dl>
+
+        <h2 id="doc-tiempo">4. Cuándo suena una alerta</h2>
+        <ul class="plain">
+          <li>Solo dentro de una repetición (a partir de 12 % de profundidad).</li>
+          <li>La postura incorrecta debe mantenerse al menos 160 ms (evita falsas alarmas por ruido).</li>
+          <li>Como máximo una alerta por tipo en cada repetición.</li>
+          <li>Tres alertas seguidas pausan el monitoreo por seguridad (protocolo de alto).</li>
+          <li>El score de la sesión es 100 menos 5 puntos por alerta.</li>
+        </ul>
+
+        <h2 id="doc-validacion">5. Validación</h2>
+        <p>Se probaron 9 videos etiquetados por el equipo (repeticiones correctas e incorrectas) con el modelo MediaPipe Pose <i>full</i>:</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Caso</th><th>Repeticiones</th><th>Resultado</th></tr></thead>
+            <tbody>
+              <tr><td>Sentadillas y peso muerto correctos (4 videos)</td><td>23</td><td>0 alertas falsas</td></tr>
+              <tr><td>Sentadilla con valgo (3 videos)</td><td>15</td><td>Valgo detectado en los 3</td></tr>
+              <tr><td>Sentadilla con tronco inclinado</td><td>6</td><td>Detectado</td></tr>
+              <tr><td>Peso muerto con espalda redondeada</td><td>2</td><td>No detectable (ver límites)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small muted">Los resultados se mantienen al mover cada umbral ±20 %. Las pruebas automáticas del proyecto repiten esta validación en cada cambio.</p>
+
+        <h2 id="doc-limites">6. Límites</h2>
+        <ul class="plain">
+          <li><b>La espalda redondeada (flexión lumbar) no se puede medir</b> con 33 puntos: el modelo no tiene puntos en la columna. Por eso las alertas hablan de inclinación del tronco y de la cadera.</li>
+          <li>La validación incluye pocas personas; los umbrales se revisarán al tener más videos.</li>
+          <li>Con una sola cámara, los ángulos dependen de colocarla bien. La literatura reporta errores de 3 a 10° frente a sistemas de laboratorio (Uhlrich et al., 2023).</li>
+          <li>Press banca aún no tiene reglas automáticas: la sesión se registra sin alertas.</li>
+        </ul>
+
+        <h2 id="doc-refs">7. Referencias</h2>
+        <ol class="refs">
+          <li>Bazarevsky, V., Grishchenko, I., Raveendran, K., Zhu, T., Zhang, F. y Grundmann, M. (2020). BlazePose: On-device real-time body pose tracking. <i>CVPR Workshop on Computer Vision for Augmented and Virtual Reality</i>.</li>
+          <li>Casiez, G., Roussel, N. y Vogel, D. (2012). 1€ Filter: A simple speed-based low-pass filter for noisy input in interactive systems. <i>Proceedings of CHI 2012</i>, 2527–2530.</li>
+          <li>Hewett, T. E. et al. (2005). Biomechanical measures of neuromuscular control and valgus loading of the knee predict anterior cruciate ligament injury risk in female athletes. <i>The American Journal of Sports Medicine, 33</i>(4), 492–501.</li>
+          <li>Mizner, R. L., Chmielewski, T. L., Toepke, J. J. y Tofte, K. B. (2012). Comparison of 2-dimensional measurement techniques for predicting knee angle and moment during a drop vertical jump. <i>Clinical Journal of Sport Medicine, 22</i>(3), 221–227.</li>
+          <li>Munro, A., Herrington, L. y Carolan, M. (2012). Reliability of 2-dimensional video assessment of frontal-plane dynamic knee valgus during common athletic screening tasks. <i>Journal of Sport Rehabilitation, 21</i>(1), 7–11.</li>
+          <li>Schoenfeld, B. J. (2010). Squatting kinematics and kinetics and their application to exercise performance. <i>Journal of Strength and Conditioning Research, 24</i>(12), 3497–3506.</li>
+          <li>Uhlrich, S. D. et al. (2023). OpenCap: Human movement dynamics from smartphone videos. <i>PLOS Computational Biology, 19</i>(10), e1011462.</li>
+          <li>Willson, J. D. y Davis, I. S. (2008). Utility of the frontal plane projection angle in females with patellofemoral pain. <i>Journal of Orthopaedic &amp; Sports Physical Therapy, 38</i>(10), 606–615.</li>
+        </ol>
+
+        <h2 id="doc-creditos">8. Créditos de software</h2>
+        <ul class="credits">
+          <li><b>MediaPipe Pose / BlazePose</b> · Google · Apache License 2.0 · estimación de pose en el teléfono y la estación.</li>
+          <li><b>OpenCV</b> · OpenCV team · Apache License 2.0 · captura y procesamiento de video en la estación.</li>
+          <li><b>jsQR</b> · Cosmo Wolfe · Apache License 2.0 · lectura de QR en navegadores sin lector nativo.</li>
+          <li><b>Node.js, Express, ws, Helmet</b> · MIT · servidor y tiempo real.</li>
+          <li><b>node-qrcode</b> (Ryan Day) y <b>selfsigned</b> · MIT · QR de la estación y certificado HTTPS local.</li>
+          <li><b>PostgreSQL</b> · PostgreSQL License · base de datos.</li>
+          <li><b>Iconos</b> · estilo basado en Feather Icons (Cole Bemis) · MIT.</li>
+          <li><b>Space Grotesk</b> (Florian Karsten) y <b>JetBrains Mono</b> · SIL Open Font License 1.1.</li>
+        </ul>
+
+        <h2 id="doc-privacidad">9. Privacidad y uso responsable</h2>
+        <ul class="plain">
+          <li>El video se procesa en el dispositivo (teléfono o PC de la estación) y no se guarda ni se envía: solo se guardan las métricas y alertas de la sesión.</li>
+          <li>Los datos médicos y biométricos son opcionales y requieren tu consentimiento expreso (LFPDPPP).</li>
+          <li>POSSYS es una herramienta de retroalimentación para el acondicionamiento físico. No diagnostica lesiones ni sustituye a un entrenador certificado o a un profesional de la salud.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Navegación principal">
+    <button class="tab active" data-tab="home"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#home"/></svg>Inicio</button>
+    <button class="tab" data-tab="camera"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#camera"/></svg>Cámara</button>
+    <button class="tab" data-tab="history"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#trending-up"/></svg>Progreso</button>
+    <button class="tab" data-tab="profile"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#user"/></svg>Perfil</button>
+  </nav>
+</div>
+
+<!-- Modal: comenzar entrenamiento -->
+<div class="modal-backdrop" id="train-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="train-title">
+    <div class="modal-handle"></div>
+    <button class="modal-close" aria-label="Cerrar"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#x"/></svg></button>
+    <div class="modal-title" id="train-title">Comenzar entrenamiento</div>
+    <div id="train-body"></div>
+  </div>
+</div>
+
+<!-- Modal: editar perfil -->
+<div class="modal-backdrop" id="profile-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="modal-handle"></div>
+    <button class="modal-close" aria-label="Cerrar"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#x"/></svg></button>
+    <div class="modal-title" id="profile-modal-title">Mi perfil</div>
+    <div id="profile-form-body"></div>
+  </div>
+</div>
+
+<!-- Modal: ejercicio para el análisis con el teléfono -->
+<div class="modal-backdrop" id="exercise-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="exercise-modal-title">
+    <div class="modal-handle"></div>
+    <button class="modal-close" aria-label="Cerrar"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#x"/></svg></button>
+    <div class="modal-title" id="exercise-modal-title">Ejercicio</div>
+    <div class="exercise-grid" id="modal-exercise-grid"></div>
+  </div>
+</div>
+
+<!-- Protocolo de alto -->
+<div id="stop-overlay" role="alertdialog" aria-labelledby="stop-title" hidden>
+  <div class="stop-card">
+    <svg class="icon stop-icon" aria-hidden="true"><use href="img/icons.svg#stop-sign"/></svg>
+    <h2 id="stop-title">Detente por tu seguridad</h2>
+    <p>Se detectaron <b>3 alertas seguidas</b>. El monitoreo se pausó y tu entrenador fue notificado.</p>
+    <div class="btn-row">
+      <button class="btn btn-secondary" onclick="Monitor.dismissStop(false)">Terminar</button>
+      <button class="btn btn-primary" onclick="Monitor.dismissStop(true)">Reanudar</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+<script src="src/modules/auth.js?v=2"></script>
+<script src="src/modules/ui.js?v=1"></script>
+<script src="src/modules/biomech.js?v=4"></script>
+<script src="src/modules/qr_scanner.js?v=1"></script>
+<script src="src/modules/monitor.js?v=1"></script>
+<script src="src/modules/profile.js?v=1"></script>
+<script src="src/modules/training_flow.js?v=3"></script>
+<script src="src/modules/app.js?v=1"></script>
+</body>
+</html>

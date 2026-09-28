@@ -1,0 +1,16 @@
+{
+  "name": "POSSYS · Análisis biomecánico",
+  "short_name": "POSSYS",
+  "description": "Análisis biomecánico en tiempo real: alertas de técnica para rodillas y tronco.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "lang": "es",
+  "icons": [
+    { "src": "img/possyslogo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "img/possyslogo.png", "sizes": "504x517", "type": "image/png" }
+  ],
+  "categories": ["health", "fitness", "sports"]
+}

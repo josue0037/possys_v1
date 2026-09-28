@@ -1,0 +1,5 @@
+label,exercise,timeVideo,lKneeAngle,rKneeAngle,lAnkleAngle,rAnkleAngle,lHipAngle,rHipAngle,torsoAngle,backAngle,ratio,tolerance,timestamp
+Codos muy abiertos,press_banca,70.66,168,171,,,171,173,83,83,0.218,3,1787685766852
+Codos muy abiertos,press_banca,73.98,177,172,,,177,179,81,81,0.999,3,1787685788619
+normal,press_banca,6.24,117,168,120,,168,178,81,81,1.147,3,1787685836367
+Codos muy abiertos,press_banca,10.28,123,143,148,151,162,179,83,83,1.473,3,1787685861031

@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<title>POSSYS · Entrenador</title>
+<link rel="icon" type="image/svg+xml" href="img/possyslogo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="style/ui.css?v=1">
+<style>
+  .avail { display: flex; align-items: center; gap: 12px; }
+  .ws-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); margin-right: 6px; }
+  .ws-dot.on { background: var(--brand); }
+  .rating { display: flex; align-items: center; gap: 16px; }
+  .rating-ring { position: relative; width: 96px; height: 96px; flex-shrink: 0; }
+  .rating-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .rating-ring circle { fill: none; stroke-width: 10; }
+  .rating-ring .track { stroke: var(--surface-2); }
+  .rating-ring .arc { stroke: var(--brand); stroke-linecap: round; transition: stroke-dashoffset .6s; }
+  .rating-ring b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 700 26px var(--mono); }
+  .alert-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .alert-row:last-child { border-bottom: 0; }
+  .alert-row .alert-ic { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; background: var(--danger-bg); color: var(--danger); }
+  .alert-row.knee .alert-ic { background: var(--warn-bg); color: var(--warn); }
+  .alert-row.unread .list-title::after { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); margin-left: 6px; vertical-align: middle; }
+  .alert-time { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+  .user-row { width: 100%; text-align: left; }
+  .user-row .list-title, .user-row .list-sub { display: block; }
+  .mini-stats { display: flex; gap: 14px; font-size: 12px; color: var(--text-2); }
+  .mini-stats b { font-family: var(--mono); color: var(--text); }
+  .user-profile-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .user-profile-fields dt { font-size: 12px; color: var(--text-2); }
+  .user-profile-fields dd { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (max-width: 420px) { .user-profile-fields { grid-template-columns: 1fr; } }
+  .pulse { animation: pulse .6s 3; }
+  @keyframes pulse { 50% { color: var(--danger); } }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand"><img src="img/possyslogo.svg" alt="" class="brand-logo"><span class="brand-name">P<span>OSS</span>YS</span></div>
+    <div class="topbar-actions">
+      <span class="badge badge-brand">Entrenador</span>
+      <button class="icon-btn" id="bell" data-tab="alerts" aria-label="Alertas">
+        <svg class="icon" aria-hidden="true"><use href="img/icons.svg#bell"/></svg>
+        <span class="dot-badge" id="alert-badge" hidden>0</span>
+      </button>
+      <button class="icon-btn" onclick="Auth.logout()" aria-label="Cerrar sesión"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#log-out"/></svg></button>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Secciones">
+    <button class="tab active" data-tab="dashboard"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#chart"/></svg>Resumen</button>
+    <button class="tab" data-tab="users"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#users"/></svg>Mis usuarios</button>
+    <button class="tab" data-tab="alerts" id="alerts-tab"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#alert"/></svg>Alertas</button>
+    <button class="tab" data-tab="profile"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#user"/></svg>Perfil</button>
+  </nav>
+
+  <!-- RESUMEN -->
+  <section id="dashboard-page" class="page active"><div class="page-inner">
+    <div class="card avail">
+      <div class="grow">
+        <div class="card-title" id="avail-title">No disponible</div>
+        <div class="card-sub"><span class="ws-dot" id="ws-dot"></span><span id="avail-sub">Conectando…</span></div>
+      </div>
+      <label class="switch" title="Disponible para usuarios en turno">
+        <input type="checkbox" id="avail-toggle" onchange="toggleAvailability(this)" disabled aria-label="Disponible">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">Solicitudes en turno</span><span class="badge badge-danger" id="req-count" hidden>0</span></div>
+      <div id="requests-list" class="list"><div class="empty">Sin solicitudes pendientes</div></div>
+    </div>
+
+    <div class="section-title">Mi rendimiento</div>
+    <div class="card rating">
+      <div class="rating-ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="42"/><circle class="arc" id="rating-arc" cx="50" cy="50" r="42"/></svg><b id="my-rating">--</b></div>
+      <div class="grow">
+        <div class="card-title">Rating</div>
+        <p class="card-sub">Se calcula con el score y las alertas de las sesiones de tus usuarios.</p>
+      </div>
+    </div>
+    <div class="stat-row">
+      <div class="stat-box"><div class="stat-val" id="stat-users">0</div><div class="stat-lbl">Usuarios</div></div>
+      <div class="stat-box"><div class="stat-val" id="stat-sessions">0</div><div class="stat-lbl">Sesiones</div></div>
+      <div class="stat-box"><div class="stat-val is-brand" id="stat-avg-score">--</div><div class="stat-lbl">Score prom.</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">Progreso de usuarios</span></div>
+      <div id="user-progress-bars"><div class="loading"><div class="spinner"></div></div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">Últimas alertas</span><button class="btn btn-ghost btn-sm" data-tab="alerts">Ver todas</button></div>
+      <div id="recent-alerts-dash"><div class="empty">Sin alertas recientes</div></div>
+    </div>
+  </div></section>
+
+  <!-- USUARIOS -->
+  <section id="users-page" class="page"><div class="page-inner">
+    <div class="section-title">Usuarios asignados</div>
+    <div class="card" id="users-list"><div class="loading"><div class="spinner"></div></div></div>
+  </div></section>
+
+  <!-- ALERTAS -->
+  <section id="alerts-page" class="page"><div class="page-inner">
+    <div class="section-head">
+      <div class="section-title">Alertas en tiempo real</div>
+      <button class="btn btn-secondary btn-sm" onclick="markAllRead()"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#check"/></svg>Marcar leídas</button>
+    </div>
+    <div class="card" id="alerts-list"><div class="empty">Sin alertas</div></div>
+  </div></section>
+
+  <!-- PERFIL -->
+  <section id="profile-page" class="page"><div class="page-inner">
+    <div class="center" style="padding:12px 0 20px">
+      <div class="avatar avatar-lg" id="profile-avatar" style="margin:0 auto 10px">--</div>
+      <div style="font-size:20px;font-weight:700" id="profile-name">Cargando…</div>
+      <div class="muted small" id="profile-email"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Mi código de registro</div>
+      <p class="card-sub">Compártelo con tus usuarios para que se registren desde su teléfono. Es reutilizable.</p>
+      <div class="code-display" id="my-code">----</div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="copyCode()"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#copy"/></svg>Copiar</button>
+        <button class="btn btn-secondary" onclick="rotateCode()"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#refresh"/></svg>Generar nuevo</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Información</div>
+      <div class="list" id="profile-info"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Políticas y privacidad</div>
+      <p class="card-sub">Uso responsable, datos personales y marco legal.</p>
+      <a class="btn btn-secondary btn-block mt-16" href="legal.html" target="_blank" rel="noopener noreferrer">Ver políticas y privacidad</a>
+    </div>
+  </div></section>
+</div>
+
+<!-- Detalle de usuario -->
+<div class="modal-backdrop" id="user-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-user-name">
+    <div class="modal-handle"></div>
+    <button class="modal-close" aria-label="Cerrar"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#x"/></svg></button>
+    <div class="modal-title" id="modal-user-name">Usuario</div>
+    <div id="modal-user-body"></div>
+  </div>
+</div>
+
+<script src="src/modules/auth.js?v=2"></script>
+<script src="src/modules/ui.js?v=1"></script>
+<script src="src/modules/trainer_profile.js?v=1"></script>
+<script>
+  if (!Auth.isLoggedIn()) window.location.href = '/login.html';
+  else if (Auth.user.role !== 'trainer') Auth.redirectByRole(Auth.user.role);
+  const { esc, icon, toast, openModal, initTabs, showTab, initials, scoreClass, fmtDateTime, exerciseName } = UI;
+  const $ = id => document.getElementById(id);
+
+  initTabs(name => {
+    if (name === 'alerts') loadAlerts();
+    if (name === 'users') loadUsers();
+    if (name === 'profile') { loadProfile(); loadMyCode(); }
+  });
+
+  // ── Resumen ──
+  async function loadDashboard() {
+    try {
+      const stats = await Auth.apiFetch('/trainer/stats');
+      const rating = Math.round(stats.rating ?? 100);
+      $('my-rating').textContent = rating;
+      $('stat-users').textContent = stats.total_users || 0;
+      $('stat-sessions').textContent = stats.total_sessions || 0;
+      $('stat-avg-score').textContent = stats.total_sessions ? Math.round(stats.avg_score || 0) : '--';
+      const circ = 2 * Math.PI * 42, arc = $('rating-arc');
+      arc.style.strokeDasharray = circ;
+      arc.style.strokeDashoffset = circ - circ * rating / 100;
+    } catch (e) { toast(e.message); }
+  }
+
+  async function loadUserProgress() {
+    const box = $('user-progress-bars');
+    try {
+      const users = await Auth.apiFetch('/trainer/my-users');
+      if (!users.length) { box.innerHTML = '<div class="empty">Aún no tienes usuarios asignados</div>'; return; }
+      box.innerHTML = users.map(u => {
+        const s = Math.round(u.avg_score || 0);
+        return `<div class="progress-row"><div class="progress-head"><span>${esc(u.full_name || u.username)}</span><b class="score ${scoreClass(s)}" style="font-size:14px">${s || '--'}</b></div>
+          <div class="progress"><span style="width:${s}%"></span></div></div>`;
+      }).join('');
+    } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+
+  // ── Alertas ──
+  function alertTitle(a) { return a.alert_type === 'stop' ? 'Monitoreo detenido' : a.alert_type === 'knee' ? 'Rodillas hacia dentro' : 'Tronco / cadera'; }
+  function alertRow(a) {
+    const kind = a.alert_type === 'knee' ? 'knee' : a.alert_type === 'stop' ? 'stop' : 'back';
+    const meta = [a.user_name || a.user_username, a.source === 'station' ? 'Estación' : null, a.trainer_mode === 'on_duty' ? 'en turno' : null].filter(Boolean).join(' · ');
+    return `<div class="alert-row ${kind} ${a.read ? '' : 'unread'}" data-id="${esc(a.id)}" onclick="markRead(this)">
+      <span class="alert-ic">${icon(kind === 'stop' ? 'stop-sign' : 'alert')}</span>
+      <div class="list-body"><div class="list-title">${esc(alertTitle(a))}</div><div class="list-sub">${esc(meta)} — ${esc(a.detail || 'Mala postura detectada')}</div></div>
+      <span class="alert-time">${esc(fmtDateTime(a.created_at))}</span>
+    </div>`;
+  }
+  async function loadRecentAlertsDash() {
+    try {
+      const alerts = await Auth.apiFetch('/trainer/alerts');
+      setBadge(alerts.filter(a => !a.read).length);
+      $('recent-alerts-dash').innerHTML = alerts.length ? alerts.slice(0, 3).map(alertRow).join('') : '<div class="empty">Sin alertas recientes</div>';
+    } catch (e) { console.error(e); }
+  }
+  async function loadAlerts() {
+    try {
+      const alerts = await Auth.apiFetch('/trainer/alerts');
+      $('alerts-list').innerHTML = alerts.length ? alerts.map(alertRow).join('') : '<div class="empty">Sin alertas</div>';
+    } catch (e) { $('alerts-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+  function setBadge(n) { const b = $('alert-badge'); b.hidden = !n; b.textContent = n; }
+  async function markRead(el) {
+    if (!el.classList.contains('unread')) return;
+    try {
+      await Auth.apiFetch(`/trainer/alerts/${encodeURIComponent(el.dataset.id)}/read`, { method: 'PUT' });
+      document.querySelectorAll(`.alert-row[data-id="${CSS.escape(el.dataset.id)}"]`).forEach(r => r.classList.remove('unread'));
+      setBadge(Math.max(0, (parseInt($('alert-badge').textContent, 10) || 1) - 1));
+    } catch (e) { toast(e.message); }
+  }
+  async function markAllRead() {
+    try {
+      await Auth.apiFetch('/trainer/alerts/read-all', { method: 'PUT' });
+      await Promise.all([loadAlerts(), loadRecentAlertsDash()]);
+      toast('Alertas marcadas como leídas');
+    } catch (e) { toast(e.message); }
+  }
+
+  // ── Usuarios ──
+  async function loadUsers() {
+    const box = $('users-list');
+    try {
+      const users = await Auth.apiFetch('/trainer/my-users');
+      if (!users.length) { box.innerHTML = '<div class="empty">No tienes usuarios asignados.<br>El admin del gimnasio puede asignártelos.</div>'; return; }
+      box.innerHTML = `<div class="list">${users.map(u => {
+        const s = Math.round(u.avg_score || 0);
+        return `<button class="list-item user-row" data-id="${esc(u.id)}" data-name="${esc(u.full_name || u.username)}" onclick="showUserDetail(this.dataset.id, this.dataset.name)">
+          <span class="avatar">${esc(initials(u))}</span>
+          <span class="list-body"><span class="list-title">${esc(u.full_name || u.username)}</span>
+            <span class="list-sub">Ver perfil de salud y progreso</span>
+            <span class="mini-stats"><span><b>${u.total_sessions || 0}</b> sesiones</span><span><b>${u.total_knee_alerts || 0}</b> alertas de rodilla</span></span></span>
+          <span class="score ${scoreClass(s)}">${s || '--'}</span>
+        </button>`;
+      }).join('')}</div>`;
+    } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+
+  let userDetailRequest = null;
+  $('user-modal').addEventListener('modal:close', () => {
+    userDetailRequest?.abort();
+    $('modal-user-body').replaceChildren();
+  });
+  async function showUserDetail(userId, name) {
+    userDetailRequest?.abort();
+    const request = new AbortController();
+    userDetailRequest = request;
+    $('modal-user-name').textContent = name;
+    const body = $('modal-user-body');
+    body.innerHTML = '<div class="loading"><div class="spinner"></div>Cargando…</div>';
+    openModal('user-modal');
+    const path = `/trainer/user/${encodeURIComponent(userId)}`;
+    const [profile, progress] = await Promise.allSettled([
+      Auth.apiFetch(`${path}/profile`, { signal: request.signal, cache: 'no-store' }),
+      Auth.apiFetch(`${path}/progress`, { signal: request.signal }),
+    ]);
+    if (request.signal.aborted) return;
+    // Un fallo de acceso nunca debe dejar visible el historial de otra petición.
+    if (profile.status === 'rejected') {
+      body.innerHTML = `<div class="notice notice-error" role="alert">${icon('alert')}<span>${esc(profile.reason.message)}</span></div>`;
+      return;
+    }
+    $('modal-user-name').textContent = profile.value.full_name || profile.value.username;
+    body.innerHTML = TrainerProfile.render(profile.value);
+    if (progress.status === 'rejected') {
+      body.insertAdjacentHTML('beforeend', `<div class="notice notice-error" role="alert">${icon('alert')}<span>No se pudo cargar el progreso: ${esc(progress.reason.message)}</span></div>`);
+      return;
+    }
+    const sessions = progress.value;
+    if (!sessions.length) {
+      body.insertAdjacentHTML('beforeend', '<h3 class="section-title">Progreso</h3><div class="empty">Este usuario aún no tiene sesiones</div>');
+      return;
+    }
+    const knee = sessions.reduce((a, s) => a + (s.knee_alerts || 0), 0);
+    const back = sessions.reduce((a, s) => a + (s.back_alerts || 0), 0);
+    const avg = Math.round(sessions.reduce((a, s) => a + (s.score || 0), 0) / sessions.length);
+    body.insertAdjacentHTML('beforeend', `<h3 class="section-title">Progreso</h3>
+        <div class="stat-row">
+          <div class="stat-box"><div class="stat-val score ${scoreClass(avg)}">${avg}</div><div class="stat-lbl">Score prom.</div></div>
+          <div class="stat-box"><div class="stat-val">${knee}</div><div class="stat-lbl">Rodillas</div></div>
+          <div class="stat-box"><div class="stat-val">${back}</div><div class="stat-lbl">Tronco</div></div>
+        </div>
+        <div class="section-title">Sesiones recientes</div>
+        <div class="list">${sessions.slice(0, 10).map(s => `
+          <div class="list-item">
+            <span class="list-body"><span class="list-title" style="display:block">${esc(exerciseName(s.exercise))}</span>
+              <span class="list-sub">${esc(fmtDateTime(s.created_at))} · rodillas ${s.knee_alerts || 0} · tronco ${s.back_alerts || 0}</span></span>
+            <span class="score ${scoreClass(s.score)}">${s.score}</span>
+          </div>`).join('')}</div>`);
+  }
+
+  function loadProfile() {
+    const u = Auth.user;
+    $('profile-avatar').textContent = initials(u);
+    $('profile-name').textContent = u.full_name || u.username;
+    $('profile-email').textContent = u.email || '';
+    const row = (k, v) => `<div class="list-item"><span class="list-body list-sub">${k}</span><span class="small">${esc(v || '—')}</span></div>`;
+    $('profile-info').innerHTML = row('Usuario', u.username) + row('Correo', u.email) + row('Miembro desde', u.created_at ? new Date(u.created_at).toLocaleDateString('es-MX') : '');
+  }
+
+  // ── Tiempo real ──
+  let wsConnected = false;
+  Auth.connectWS(data => {
+    if (data.type === 'new_alert') handleNewAlert(data.alert);
+    else if (data.type === 'new_request') { beep('knee'); toast('Nueva solicitud de entrenamiento'); loadRequests(); }
+    else if (data.type === 'request_updated') loadRequests();
+  }, connected => {
+    wsConnected = connected;
+    const t = $('avail-toggle');
+    t.disabled = !connected;
+    if (!connected) t.checked = false;   // el servidor apaga la disponibilidad al cerrar el último WS
+    renderAvailability();
+    if (connected) { refreshAvailability(); loadRequests(); }
+  });
+
+  function renderAvailability() {
+    const on = $('avail-toggle').checked;
+    $('avail-title').textContent = on ? 'Disponible' : 'No disponible';
+    $('ws-dot').classList.toggle('on', wsConnected);
+    $('avail-sub').textContent = !wsConnected ? 'Sin conexión en tiempo real, reconectando…' : on ? 'Los usuarios pueden elegirte o solicitarte' : 'Actívalo para recibir usuarios en turno';
+  }
+  async function refreshAvailability() {
+    try { $('avail-toggle').checked = !!(await Auth.me()).is_available; } catch (e) { console.error(e); }
+    renderAvailability();
+  }
+  async function toggleAvailability(el) {
+    const want = el.checked;
+    el.disabled = true;
+    try {
+      const r = await Auth.apiFetch('/trainer/availability', { method: 'PUT', body: JSON.stringify({ is_available: want }) });
+      el.checked = !!r.is_available;
+      toast(el.checked ? 'Ahora estás disponible' : 'Ya no estás disponible');
+    } catch (e) {
+      el.checked = !want;
+      toast(e.status === 409 ? 'Necesitas conexión en tiempo real para estar disponible' : e.message);
+    } finally { el.disabled = !wsConnected; renderAvailability(); }
+  }
+
+  async function loadRequests() {
+    try { renderRequests((await Auth.apiFetch('/trainer/requests')).pending || []); } catch (e) { console.error(e); }
+  }
+  function renderRequests(pending) {
+    const cnt = $('req-count');
+    cnt.hidden = !pending.length;
+    cnt.textContent = pending.length;
+    $('requests-list').innerHTML = pending.length ? pending.map(q => {
+      const who = q.user_name || q.full_name || q.username || 'Usuario';
+      return `<div class="list-item">
+        <span class="avatar">${esc(initials({ full_name: who }))}</span>
+        <span class="list-body"><span class="list-title" style="display:block">${esc(who)}</span><span class="list-sub">${esc(exerciseName(q.exercise))} · ${esc(new Date(q.created_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }))}</span></span>
+        <button class="btn btn-secondary btn-sm" data-id="${esc(q.id)}" onclick="respondRequest(this.dataset.id,false)">Rechazar</button>
+        <button class="btn btn-primary btn-sm" data-id="${esc(q.id)}" onclick="respondRequest(this.dataset.id,true)">Aceptar</button>
+      </div>`;
+    }).join('') : '<div class="empty">Sin solicitudes pendientes</div>';
+  }
+  async function respondRequest(id, accept) {
+    try {
+      const r = await Auth.apiFetch(`/trainer/requests/${encodeURIComponent(id)}/${accept ? 'accept' : 'reject'}`, { method: 'PUT' });
+      toast(accept ? `Solicitud aceptada · turno ${r.ticket_code}` : 'Solicitud rechazada');
+    } catch (e) { toast(e.message); }
+    loadRequests();
+  }
+
+  function handleNewAlert(alert) {
+    setBadge((parseInt($('alert-badge').textContent, 10) || 0) + 1);
+    beep(alert.alert_type);
+    toast(`${alertTitle(alert)} · ${alert.user_name}: ${alert.detail || 'mala postura'}`);
+    const row = alertRow({ ...alert, user_username: alert.user_name, read: false });
+    const list = $('alerts-list'), dash = $('recent-alerts-dash');
+    list.querySelector('.empty')?.remove();
+    list.insertAdjacentHTML('afterbegin', row);
+    dash.querySelector('.empty')?.remove();
+    dash.insertAdjacentHTML('afterbegin', row);
+    dash.querySelectorAll('.alert-row')[3]?.remove();
+    const tab = $('alerts-tab');
+    tab.classList.remove('pulse'); void tab.offsetWidth; tab.classList.add('pulse');
+  }
+
+  let audioCtx = null;
+  function beep(type) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = audioCtx.currentTime;
+      o.connect(g); g.connect(audioCtx.destination);
+      o.type = type === 'stop' ? 'square' : 'sine';
+      o.frequency.setValueAtTime(type === 'stop' ? 300 : type === 'knee' ? 660 : 520, t);
+      o.frequency.linearRampToValueAtTime(type === 'stop' ? 150 : 900, t + 0.25);
+      g.gain.setValueAtTime(0.4, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+      o.start(t); o.stop(t + 0.45);
+    } catch { /* sin audio */ }
+  }
+
+  // ── Código de registro ──
+  let myCode = null, rotateArmed = 0;
+  async function loadMyCode() {
+    try {
+      const c = (await Auth.apiFetch('/codes/mine') || []).find(x => x.active);
+      myCode = c ? c.code : null;
+      $('my-code').textContent = myCode || 'Sin código';
+    } catch { $('my-code').textContent = '—'; }
+  }
+  async function rotateCode() {
+    // Doble toque en lugar de confirm(): los diálogos nativos bloquean la página
+    if (myCode && Date.now() - rotateArmed > 4000) { rotateArmed = Date.now(); toast('Toca otra vez para invalidar el código actual'); return; }
+    try {
+      myCode = (await Auth.apiFetch('/codes/mine/rotate', { method: 'POST' })).code;
+      $('my-code').textContent = myCode;
+      toast('Nuevo código generado; el anterior ya no funciona');
+    } catch (e) { toast(e.message); }
+  }
+  async function copyCode() {
+    if (!myCode) return;
+    try { await navigator.clipboard.writeText(myCode); toast('Código copiado'); } catch { toast('Tu código: ' + myCode); }
+  }
+
+  loadDashboard();
+  loadUserProgress();
+  loadRecentAlertsDash();
+</script>
+</body>
+</html>

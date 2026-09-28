@@ -1,0 +1,58 @@
+# ─────────────────────────────────────────────────────────────
+#  POSSYS v1 — .gitignore
+#  Repo combinado: backend, database, dataset, Estacion y App usuario.
+# ─────────────────────────────────────────────────────────────
+
+# Herramientas de desarrollo / exploración descartadas
+App usuario/estacion.zip
+App usuario/ui-redesign/
+
+# Secretos — NUNCA versionar
+backend/.env
+# Certificado HTTPS local autofirmado (se genera al iniciar el backend)
+backend/certs/
+.env
+.env.*
+!.env.example
+env.txt
+
+# Backups de base de datos
+_backup/
+
+# Entornos virtuales Python
+Estacion.venv/
+.venv/
+Estacion/models/
+venv/
+env/
+
+# Dependencias Node
+node_modules/
+package-lock.json.bak
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Editores
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Builds
+dist/
+build/
+.expo/
+*.tsbuildinfo
+
+# Logs y dumps
+*.log
+npm-debug.log*
+yarn-error.log*
+*.tmp

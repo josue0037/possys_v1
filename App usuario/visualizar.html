@@ -1,0 +1,536 @@
+# POSSYS – Demo Visual de Análisis Biomecánico en Video
+
+```html
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>POSSYS – Visualizador de Biomecánica</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<style>
+*{
+  margin:0;
+  padding:0;
+  box-sizing:border-box;
+  font-family:Arial, Helvetica, sans-serif;
+}
+
+body{
+  background:#0f172a;
+  color:white;
+  min-height:100vh;
+  padding:20px;
+}
+
+.container{
+  max-width:1400px;
+  margin:auto;
+}
+
+h1{
+  margin-bottom:20px;
+  font-size:32px;
+}
+
+.upload-box{
+  border:2px dashed #334155;
+  padding:40px;
+  border-radius:16px;
+  text-align:center;
+  background:#111827;
+  margin-bottom:20px;
+}
+
+input[type=file]{
+  margin-top:20px;
+}
+
+.grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:20px;
+}
+
+.panel{
+  background:#111827;
+  border-radius:16px;
+  padding:20px;
+}
+
+.video-wrapper{
+  position:relative;
+  width:100%;
+}
+
+video, canvas{
+  width:100%;
+  border-radius:12px;
+}
+
+canvas{
+  position:absolute;
+  top:0;
+  left:0;
+}
+
+.metrics{
+  display:grid;
+  grid-template-columns:repeat(2,1fr);
+  gap:12px;
+  margin-top:20px;
+}
+
+.metric{
+  background:#1e293b;
+  padding:14px;
+  border-radius:12px;
+}
+
+.metric h3{
+  font-size:14px;
+  color:#94a3b8;
+  margin-bottom:8px;
+}
+
+.metric p{
+  font-size:28px;
+  font-weight:bold;
+}
+
+.alerts{
+  max-height:700px;
+  overflow:auto;
+  margin-top:20px;
+}
+
+.alert{
+  background:#1e293b;
+  border-left:5px solid #ef4444;
+  padding:15px;
+  border-radius:10px;
+  margin-bottom:12px;
+}
+
+.alert small{
+  color:#94a3b8;
+}
+
+.alert p{
+  margin-top:8px;
+  line-height:1.5;
+}
+
+.progress{
+  width:100%;
+  height:12px;
+  background:#1e293b;
+  border-radius:999px;
+  overflow:hidden;
+  margin-top:20px;
+}
+
+.progress-bar{
+  height:100%;
+  width:0%;
+  background:#22c55e;
+}
+
+.status{
+  margin-top:12px;
+  color:#cbd5e1;
+}
+
+.good{ color:#22c55e; }
+.warn{ color:#f59e0b; }
+.bad{ color:#ef4444; }
+
+@media(max-width:900px){
+  .grid{
+    grid-template-columns:1fr;
+  }
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <h1>POSSYS – Visualizador Biomecánico</h1>
+
+  <div class="upload-box">
+    <h2>Sube un video de sentadilla</h2>
+    <p>El sistema analizará frame por frame usando MediaPipe Pose.</p>
+    <input type="file" id="videoInput" accept="video/*" />
+
+    <div class="progress">
+      <div class="progress-bar" id="progressBar"></div>
+    </div>
+
+    <div class="status" id="statusText">
+      Esperando video...
+    </div>
+  </div>
+
+  <div class="grid">
+
+    <div class="panel">
+      <h2>Visualización</h2>
+
+      <div class="video-wrapper">
+        <video id="video" controls></video>
+        <canvas id="canvas"></canvas>
+      </div>
+
+      <div class="metrics">
+
+        <div class="metric">
+          <h3>Ángulo Rodilla</h3>
+          <p id="kneeAngle">0°</p>
+        </div>
+
+        <div class="metric">
+          <h3>Ángulo Torso</h3>
+          <p id="torsoAngle">0°</p>
+        </div>
+
+        <div class="metric">
+          <h3>Ángulo Cadera</h3>
+          <p id="hipAngle">0°</p>
+        </div>
+
+        <div class="metric">
+          <h3>Frames Analizados</h3>
+          <p id="framesCount">0</p>
+        </div>
+
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Alertas Biomecánicas</h2>
+
+      <div class="alerts" id="alertsContainer"></div>
+    </div>
+
+  </div>
+
+</div>
+
+<script>
+
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const progressBar = document.getElementById('progressBar');
+const statusText = document.getElementById('statusText');
+const alertsContainer = document.getElementById('alertsContainer');
+
+let pose;
+let frameCounter = 0;
+
+function angle3Points(a,b,c){
+
+  const ab = {
+    x:a.x - b.x,
+    y:a.y - b.y
+  };
+
+  const cb = {
+    x:c.x - b.x,
+    y:c.y - b.y
+  };
+
+  const dot = (ab.x*cb.x)+(ab.y*cb.y);
+
+  const mag1 = Math.sqrt(ab.x**2 + ab.y**2);
+  const mag2 = Math.sqrt(cb.x**2 + cb.y**2);
+
+  const angle = Math.acos(dot/(mag1*mag2));
+
+  return Math.round(angle * 180 / Math.PI);
+}
+
+function getBackPosture(lm){
+
+  const shoulderMid = {
+    x:(lm[11].x + lm[12].x)/2,
+    y:(lm[11].y + lm[12].y)/2
+  };
+
+  const hipMid = {
+    x:(lm[23].x + lm[24].x)/2,
+    y:(lm[23].y + lm[24].y)/2
+  };
+
+  const dx = shoulderMid.x - hipMid.x;
+  const dy = shoulderMid.y - hipMid.y;
+
+  const torsoAngle = Math.abs(Math.round(Math.atan2(dx,dy) * 180/Math.PI));
+
+  return {
+    torsoAngle,
+    isArched: torsoAngle > 30
+  };
+}
+
+function getHipAngle(lm){
+
+  return angle3Points(
+    lm[11],
+    lm[23],
+    lm[25]
+  );
+}
+
+function getKneeAngle(lm){
+
+  return angle3Points(
+    lm[23],
+    lm[25],
+    lm[27]
+  );
+}
+
+function addAlert(type, detail){
+
+  const div = document.createElement('div');
+  div.className = 'alert';
+
+  div.innerHTML = `
+    <small>${type}</small>
+    <p>${detail}</p>
+  `;
+
+  alertsContainer.prepend(div);
+}
+
+async function initPose(){
+
+  pose = new Pose({
+    locateFile:(file)=>{
+      return `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`;
+    }
+  });
+
+  pose.setOptions({
+    modelComplexity:1,
+    smoothLandmarks:true,
+    minDetectionConfidence:0.5,
+    minTrackingConfidence:0.5
+  });
+
+  pose.onResults(onResults);
+}
+
+function onResults(results){
+
+  if(!results.poseLandmarks) return;
+
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  ctx.drawImage(results.image,0,0,canvas.width,canvas.height);
+
+  drawConnectors(
+    ctx,
+    results.poseLandmarks,
+    POSE_CONNECTIONS,
+    {
+      color:'#00FFAA',
+      lineWidth:4
+    }
+  );
+
+  drawLandmarks(
+    ctx,
+    results.poseLandmarks,
+    {
+      color:'#FF0000',
+      lineWidth:2,
+      radius:5
+    }
+  );
+
+  const lm = results.poseLandmarks;
+
+  const kneeAngle = getKneeAngle(lm);
+  const hipAngle = getHipAngle(lm);
+  const backData = getBackPosture(lm);
+
+  document.getElementById('kneeAngle').innerText = kneeAngle + '°';
+  document.getElementById('hipAngle').innerText = hipAngle + '°';
+  document.getElementById('torsoAngle').innerText = backData.torsoAngle + '°';
+
+  frameCounter++;
+  document.getElementById('framesCount').innerText = frameCounter;
+
+  if(backData.isArched){
+
+    addAlert(
+      'Espalda arqueada',
+      `Torso excesivamente inclinado: ${backData.torsoAngle}°`
+    );
+  }
+
+  if(kneeAngle < 70){
+
+    addAlert(
+      'Cadera muy cerrada',
+      `Profundidad extrema detectada (${kneeAngle}°)`
+    );
+  }
+
+  if(kneeAngle > 165){
+
+    addAlert(
+      'Bloqueo de rodilla',
+      `Hiperextensión detectada (${kneeAngle}°)`
+    );
+  }
+
+  ctx.fillStyle = '#00FFAA';
+  ctx.font = '24px Arial';
+  ctx.fillText(`Rodilla: ${kneeAngle}°`,30,40);
+  ctx.fillText(`Torso: ${backData.torsoAngle}°`,30,80);
+  ctx.fillText(`Cadera: ${hipAngle}°`,30,120);
+}
+
+async function analyzeVideo(){
+
+  frameCounter = 0;
+
+  statusText.innerText = 'Analizando video frame por frame...';
+
+  const duration = video.duration;
+  const fps = 10;
+  const totalFrames = Math.floor(duration * fps);
+
+  for(let i=0; i<totalFrames; i++){
+
+    const time = i / fps;
+
+    video.currentTime = time;
+
+    await new Promise(resolve=>{
+      video.onseeked = resolve;
+    });
+
+    await pose.send({ image: video });
+
+    const pct = Math.round((i / totalFrames) * 100);
+
+    progressBar.style.width = pct + '%';
+
+    statusText.innerText = `Analizando biomecánica... ${pct}%`;
+  }
+
+  statusText.innerHTML = '<span class="good">Análisis completado.</span>';
+}
+
+document.getElementById('videoInput').addEventListener('change', async(e)=>{
+
+  const file = e.target.files[0];
+
+  if(!file) return;
+
+  alertsContainer.innerHTML = '';
+
+  const url = URL.createObjectURL(file);
+
+  video.src = url;
+
+  await video.play();
+  video.pause();
+
+  await analyzeVideo();
+});
+
+initPose();
+
+</script>
+
+</body>
+</html>
+```
+
+## Cómo funciona visualmente
+
+* Puedes subir un video directamente.
+* MediaPipe analiza el video frame por frame.
+* Se dibuja el esqueleto encima del video.
+* Se calculan:
+
+  * Ángulo de rodilla.
+  * Ángulo de torso.
+  * Ángulo de cadera.
+* Se generan alertas biomecánicas en tiempo real.
+* Puedes ver visualmente cómo trabaja el detector.
+* El progreso del análisis aparece arriba.
+
+## Qué debes hacer
+
+1. Guarda el archivo como:
+
+```txt
+index.html
+```
+
+2. Ábrelo en Chrome.
+
+3. Sube un video de sentadilla lateral.
+
+4. Verás:
+
+* Skeleton tracking.
+* Ángulos en pantalla.
+* Alertas biomecánicas.
+* Detección visual frame por frame.
+
+## Importante
+
+Tu código original tiene MUCHAS funciones externas como:
+
+* getKneeValgusScore()
+* getHeelLift()
+* getButtWink()
+* classifySeverity()
+* etc.
+
+En este demo visual integré:
+
+* análisis visual
+* overlay del esqueleto
+* subida de video
+* análisis frame por frame
+* alertas biomecánicas
+* métricas visuales
+
+Pero si quieres el MOTOR COMPLETO EXACTO de POSSYS funcionando:
+
+* valgus real
+* butt wink
+* heel lift
+* score IA
+* timeline
+* panel biomecánico
+* reproducción exacta por alertas
+* reporte técnico
+
+entonces ya necesitaríamos separar el proyecto en:
+
+* HTML
+* CSS
+* Engine biomecánico
+* MediaPipe controller
+* Renderer
+* Timeline system
+* Report generator
+
+porque tu código ya es prácticamente una aplicación biomecánica completa.

@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<title>POSSYS · Admin de gimnasio</title>
+<link rel="icon" type="image/svg+xml" href="img/possyslogo.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="style/ui.css?v=1">
+<style>
+  .rank { width: 22px; text-align: center; font: 700 14px var(--mono); color: var(--text-3); }
+  .mini-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-2); margin-top: 2px; }
+  .mini-stats b { font-family: var(--mono); color: var(--text); }
+  .filters { display: flex; gap: 6px; margin-bottom: 10px; overflow-x: auto; }
+  .filters .btn.active { background: var(--brand-50); border-color: var(--brand); color: var(--brand-700); }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand"><img src="img/possyslogo.svg" alt="" class="brand-logo"><span class="brand-name">P<span>OSS</span>YS</span></div>
+    <div class="topbar-actions">
+      <span class="badge badge-info">Admin de gimnasio</span>
+      <button class="icon-btn" onclick="Auth.logout()" aria-label="Cerrar sesión"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#log-out"/></svg></button>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Secciones">
+    <button class="tab active" data-tab="dashboard"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#chart"/></svg>Resumen</button>
+    <button class="tab" data-tab="members"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#users"/></svg>Miembros</button>
+    <button class="tab" data-tab="assign"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#link"/></svg>Asignaciones</button>
+    <button class="tab" data-tab="codes"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#key"/></svg>Códigos</button>
+  </nav>
+
+  <!-- RESUMEN -->
+  <section id="dashboard-page" class="page active"><div class="page-inner">
+    <div class="stat-row">
+      <div class="stat-box"><div class="stat-val is-brand" id="gym-trainers">…</div><div class="stat-lbl">Entrenadores</div></div>
+      <div class="stat-box"><div class="stat-val" id="gym-users">…</div><div class="stat-lbl">Usuarios</div></div>
+    </div>
+    <div class="section-title">Ranking de entrenadores</div>
+    <div class="card" id="trainer-ranking"><div class="loading"><div class="spinner"></div></div></div>
+  </div></section>
+
+  <!-- MIEMBROS -->
+  <section id="members-page" class="page"><div class="page-inner">
+    <div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#info"/></svg>
+      <span>Puedes dar el rol de entrenador a cualquier miembro de tu gimnasio o retirárselo. Al hacerlo entrenador se le genera un código de registro para sus usuarios.</span></div>
+    <div class="filters" role="group" aria-label="Filtrar por rol">
+      <button class="btn btn-secondary btn-sm active" data-filter="all">Todos</button>
+      <button class="btn btn-secondary btn-sm" data-filter="trainer">Entrenadores</button>
+      <button class="btn btn-secondary btn-sm" data-filter="user">Usuarios</button>
+    </div>
+    <div class="card" id="members-list"><div class="loading"><div class="spinner"></div></div></div>
+  </div></section>
+
+  <!-- ASIGNACIONES -->
+  <section id="assign-page" class="page"><div class="page-inner">
+    <div class="card">
+      <div class="form-group">
+        <label class="form-label" for="assign-trainer">Entrenador</label>
+        <select class="form-select" id="assign-trainer"><option value="">Selecciona un entrenador…</option></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="assign-user">Usuario a asignar</label>
+        <select class="form-select" id="assign-user"><option value="">Selecciona un usuario…</option></select>
+      </div>
+      <button class="btn btn-primary btn-block" onclick="doAssign()"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#user-plus"/></svg>Asignar</button>
+    </div>
+    <div class="section-title" id="assignments-title">Usuarios asignados</div>
+    <div class="card" id="assignments-list"><div class="empty">Selecciona un entrenador para ver sus usuarios</div></div>
+  </div></section>
+
+  <!-- CÓDIGOS -->
+  <section id="codes-page" class="page"><div class="page-inner">
+    <div class="section-head">
+      <div class="section-title">Códigos del gimnasio</div>
+      <button class="btn btn-primary btn-sm" onclick="issueGymCode()"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#plus"/></svg>Emitir código</button>
+    </div>
+    <p class="muted small" style="margin-bottom:12px">Los usuarios se registran desde su teléfono con un código. Los del gimnasio no tienen entrenador; los de cada entrenador los gestiona él mismo.</p>
+    <div class="card" id="codes-list"><div class="loading"><div class="spinner"></div></div></div>
+  </div></section>
+</div>
+
+<!-- Código del nuevo entrenador -->
+<div class="modal-backdrop" id="code-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="code-modal-title">
+    <div class="modal-handle"></div>
+    <button class="modal-close" aria-label="Cerrar"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#x"/></svg></button>
+    <div class="modal-title" id="code-modal-title">Nuevo entrenador</div>
+    <p class="muted" id="code-modal-text"></p>
+    <div class="code-display" id="code-modal-code"></div>
+    <button class="btn btn-secondary btn-block" onclick="copyText(document.getElementById('code-modal-code').textContent)"><svg class="icon" aria-hidden="true"><use href="img/icons.svg#copy"/></svg>Copiar código</button>
+  </div>
+</div>
+
+<script src="src/modules/auth.js?v=2"></script>
+<script src="src/modules/ui.js?v=1"></script>
+<script>
+  if (!Auth.isLoggedIn()) window.location.href = '/login.html';
+  else if (Auth.user.role !== 'admin') Auth.redirectByRole(Auth.user.role);
+  const { esc, icon, toast, openModal, initTabs, showTab, initials, scoreClass } = UI;
+  const $ = id => document.getElementById(id);
+  const ROLE_BADGE = { admin: 'badge-info', trainer: 'badge-brand', user: '', superadmin: 'badge-danger' };
+  const onTab = name => {
+    if (name === 'members') loadMembers();
+    if (name === 'assign') loadAssignForm();
+    if (name === 'codes') loadCodes();
+    if (name === 'dashboard') loadDashboard();
+  };
+  initTabs(onTab);
+
+  const armed = {};
+  function confirmTap(key, btn, label) {
+    // Doble toque para acciones destructivas (sin confirm() nativo)
+    if (armed[key] && Date.now() - armed[key] < 4000) return true;
+    armed[key] = Date.now();
+    const original = btn.innerHTML;
+    btn.textContent = label || '¿Seguro?';
+    setTimeout(() => { if (btn.isConnected) btn.innerHTML = original; }, 4000);
+    return false;
+  }
+  function ratingBadge(r) {
+    r = Math.round(r ?? 100);
+    return `<span class="badge ${r >= 80 ? 'badge-brand' : r >= 60 ? 'badge-warn' : 'badge-danger'} mono">${r}</span>`;
+  }
+
+  // ── Resumen ──
+  async function loadDashboard() {
+    try {
+      const [trainers, users] = await Promise.all([Auth.apiFetch('/admin-gym/trainers'), Auth.apiFetch('/admin-gym/users')]);
+      $('gym-trainers').textContent = trainers.length;
+      $('gym-users').textContent = users.filter(u => u.role === 'user').length;
+      const box = $('trainer-ranking');
+      if (!trainers.length) { box.innerHTML = `<div class="empty">${icon('users')}No hay entrenadores.<br>Asígnalo desde la pestaña Miembros.</div>`; return; }
+      const sorted = [...trainers].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+      box.innerHTML = `<div class="list">${sorted.map((t, i) => `
+        <div class="list-item">
+          <span class="rank">${i + 1}</span>
+          <span class="avatar">${esc(initials(t))}</span>
+          <div class="list-body"><div class="list-title">${esc(t.full_name || t.username)}</div>
+            <div class="mini-stats"><span><b>${t.total_users || 0}</b> usuarios</span><span><b>${t.total_sessions || 0}</b> sesiones</span><span><b>${t.total_alerts || 0}</b> alertas</span></div></div>
+          ${ratingBadge(t.rating)}
+          <button class="btn btn-ghost btn-sm" data-id="${esc(t.id)}" onclick="openAssignments(this.dataset.id)" aria-label="Ver usuarios asignados">${icon('chevron-right')}</button>
+        </div>`).join('')}</div>`;
+    } catch (e) { $('trainer-ranking').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+
+  // ── Miembros y roles ──
+  let members = [], filter = 'all';
+  document.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => {
+    filter = b.dataset.filter;
+    document.querySelectorAll('[data-filter]').forEach(x => x.classList.toggle('active', x === b));
+    renderMembers();
+  }));
+  async function loadMembers() {
+    try { members = await Auth.apiFetch('/admin-gym/users'); renderMembers(); }
+    catch (e) { $('members-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+  function renderMembers() {
+    const list = members.filter(u => filter === 'all' || u.role === filter);
+    if (!list.length) { $('members-list').innerHTML = '<div class="empty">Sin miembros en esta categoría</div>'; return; }
+    $('members-list').innerHTML = `<div class="list">${list.map(u => {
+      const self = u.id === Auth.user.id;
+      const action = self || !['user', 'trainer'].includes(u.role) ? ''
+        : u.role === 'user'
+          ? `<button class="btn btn-secondary btn-sm" data-id="${esc(u.id)}" onclick="setTrainer(this, true)">${icon('user-plus', 'icon icon-sm')}Hacer entrenador</button>`
+          : `<button class="btn btn-danger btn-sm" data-id="${esc(u.id)}" onclick="setTrainer(this, false)">${icon('user-minus', 'icon icon-sm')}Quitar rol</button>`;
+      return `<div class="list-item">
+        <span class="avatar">${esc(initials(u))}</span>
+        <div class="list-body"><div class="list-title">${esc(u.full_name || u.username)}${self ? ' <span class="muted small">(tú)</span>' : ''}</div>
+          <div class="list-sub"><span class="badge ${ROLE_BADGE[u.role] || ''}">${esc(ROLE_LABELS[u.role] || u.role)}</span> ${esc(u.email || u.username)}</div></div>
+        ${action}
+      </div>`;
+    }).join('')}</div>`;
+  }
+  async function setTrainer(btn, make) {
+    const u = members.find(m => m.id === btn.dataset.id);
+    if (!make && !confirmTap('role' + u.id, btn, 'Toca para confirmar')) return;
+    btn.disabled = true;
+    try {
+      const r = await Auth.apiFetch('/admin-gym/set-trainer-role', { method: 'PUT', body: JSON.stringify({ user_id: u.id, trainer: make }) });
+      if (make && r.access_code) {
+        $('code-modal-text').textContent = `${u.full_name || u.username} ahora es entrenador. Comparte este código para que sus usuarios se registren (también lo verá en su perfil).`;
+        $('code-modal-code').textContent = r.access_code.code;
+        openModal('code-modal');
+      } else {
+        toast(make ? 'Rol de entrenador asignado' : 'Rol de entrenador retirado; sus usuarios quedaron sin asignar');
+      }
+      await loadMembers();
+    } catch (e) { toast(e.message); btn.disabled = false; }
+  }
+
+  // ── Asignaciones ──
+  async function loadAssignForm(selected) {
+    try {
+      const [trainers, users] = await Promise.all([Auth.apiFetch('/admin-gym/trainers'), Auth.apiFetch('/admin-gym/users')]);
+      const current = selected || $('assign-trainer').value;
+      $('assign-trainer').innerHTML = '<option value="">Selecciona un entrenador…</option>' +
+        trainers.map(t => `<option value="${esc(t.id)}" ${t.id === current ? 'selected' : ''}>${esc(t.full_name || t.username)}</option>`).join('');
+      $('assign-user').innerHTML = '<option value="">Selecciona un usuario…</option>' +
+        users.filter(u => u.role === 'user').map(u => `<option value="${esc(u.id)}">${esc(u.full_name || u.username)}</option>`).join('');
+      loadTrainerAssignments();
+    } catch (e) { toast(e.message); }
+  }
+  $('assign-trainer').addEventListener('change', loadTrainerAssignments);
+  function openAssignments(trainerId) { showTab('assign', () => loadAssignForm(trainerId)); }
+
+  async function doAssign() {
+    const trainerId = $('assign-trainer').value, userId = $('assign-user').value;
+    if (!trainerId || !userId) return toast('Selecciona entrenador y usuario');
+    try {
+      await Auth.apiFetch('/admin-gym/assign-user-to-trainer', { method: 'PUT', body: JSON.stringify({ trainer_id: trainerId, user_id: userId }) });
+      toast('Usuario asignado');
+      $('assign-user').value = '';
+      loadTrainerAssignments();
+    } catch (e) { toast(e.message); }
+  }
+
+  async function loadTrainerAssignments() {
+    const id = $('assign-trainer').value, box = $('assignments-list');
+    const name = $('assign-trainer').selectedOptions[0]?.textContent;
+    $('assignments-title').textContent = id ? `Usuarios de ${name}` : 'Usuarios asignados';
+    if (!id) { box.innerHTML = '<div class="empty">Selecciona un entrenador para ver sus usuarios</div>'; return; }
+    box.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    try {
+      const rows = await Auth.apiFetch(`/admin-gym/trainer/${encodeURIComponent(id)}/assignments`);
+      box.innerHTML = rows.length ? `<div class="list">${rows.map(a => `
+        <div class="list-item">
+          <span class="avatar">${esc(initials(a))}</span>
+          <div class="list-body"><div class="list-title">${esc(a.full_name || a.username)}</div><div class="list-sub">${a.total_sessions || 0} sesiones · desde ${esc(new Date(a.assigned_at).toLocaleDateString('es-MX'))}</div></div>
+          <button class="btn btn-danger btn-sm" data-user="${esc(a.user_id)}" onclick="removeAssignment(this)" aria-label="Quitar asignación">${icon('x', 'icon icon-sm')}Quitar</button>
+        </div>`).join('')}</div>` : `<div class="empty">${esc(name)} no tiene usuarios asignados</div>`;
+    } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+
+  async function removeAssignment(btn) {
+    if (!confirmTap('as' + btn.dataset.user, btn, 'Confirmar')) return;
+    try {
+      await Auth.apiFetch('/admin-gym/remove-user-from-trainer', { method: 'DELETE', body: JSON.stringify({ trainer_id: $('assign-trainer').value, user_id: btn.dataset.user }) });
+      toast('Asignación retirada');
+      loadTrainerAssignments();
+    } catch (e) { toast(e.message); }
+  }
+
+  // ── Códigos ──
+  async function loadCodes() {
+    const box = $('codes-list');
+    try {
+      const codes = await Auth.apiFetch('/codes/mine');
+      if (!codes.length) { box.innerHTML = '<div class="empty">Aún no hay códigos. Emite el primero.</div>'; return; }
+      box.innerHTML = `<div class="list">${codes.map(c => {
+        const expired = c.expires_at && new Date(c.expires_at) < new Date();
+        const state = !c.active ? 'Revocado' : expired ? 'Expirado' : 'Activo';
+        return `<div class="list-item">
+          <div class="list-body"><div class="mono" style="font-size:18px;font-weight:700;letter-spacing:2px">${esc(c.code)}</div>
+            <div class="list-sub">${c.trainer_id ? 'De entrenador' : 'Del gimnasio'} · ${c.uses || 0} usos${c.max_uses ? ' de ' + c.max_uses : ''}</div></div>
+          <span class="badge ${state === 'Activo' ? 'badge-brand' : ''}">${state}</span>
+          ${c.active ? `<button class="icon-btn" data-code="${esc(c.code)}" onclick="copyText(this.dataset.code)" aria-label="Copiar">${icon('copy', 'icon icon-sm')}</button>` : ''}
+          ${c.active && !c.trainer_id ? `<button class="btn btn-danger btn-sm" data-id="${esc(c.id)}" onclick="revokeCode(this)">Revocar</button>` : ''}
+        </div>`;
+      }).join('')}</div>`;
+    } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+  async function issueGymCode() {
+    try { const c = await Auth.apiFetch('/codes', { method: 'POST', body: '{}' }); toast(`Código ${c.code} emitido`); loadCodes(); }
+    catch (e) { toast(e.message); }
+  }
+  async function revokeCode(btn) {
+    if (!confirmTap('code' + btn.dataset.id, btn)) return;
+    try { await Auth.apiFetch(`/codes/${encodeURIComponent(btn.dataset.id)}/revoke`, { method: 'PATCH' }); toast('Código revocado'); loadCodes(); }
+    catch (e) { toast(e.message); }
+  }
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); toast('Copiado'); } catch { toast(t); }
+  }
+
+  loadDashboard();
+</script>
+</body>
+</html>

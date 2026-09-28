@@ -1,0 +1,12 @@
+label,exercise,timeVideo,lKneeAngle,rKneeAngle,lAnkleAngle,rAnkleAngle,lHipAngle,rHipAngle,torsoAngle,backAngle,ratio,tolerance,timestamp
+Brazos muy abiertos,press_banca,89.35,116,160,108,156,146,178,84,84,2.104,3,1787696490108
+Codos muy cerrados,press_banca,105.09,138,167,138,,141,179,82,82,2.76,3,1787696545850
+Codos muy abiertos,press_banca,113.96,114,104,123,137,156,163,84,84,1.436,3,1787696567946
+Codos muy abiertos,press_banca,115.78,105,108,113,136,159,163,85,85,1.261,3,1787696580524
+Codos muy abiertos,press_banca,118.80,115,113,106,128,148,177,86,86,2.366,3,1787696593668
+Codos muy abiertos,press_banca,125.44,101,139,123,138,159,179,83,83,2.404,3,1787696633486
+Codos muy abiertos,press_banca,127.74,126,120,176,134,146,170,84,84,2.97,3,1787696685044
+Codos muy abiertos,press_banca,129.47,119,161,115,160,144,179,85,85,2.555,3,1787696699564
+normal,press_banca,139.20,117,145,122,145,153,176,83,83,1.73,3,1787696717807
+normal,press_banca,140.94,146,159,142,159,137,178,84,84,2.425,3,1787696729252
+normal,press_banca,142.61,152,162,130,162,126,179,84,84,3.59,3,1787696741798
