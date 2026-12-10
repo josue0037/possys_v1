@@ -4,6 +4,12 @@ Sistema de monitoreo biomecánico para entrenamiento de fuerza: una estación f�
 
 Esta es la primera versión funcional del proyecto. Actualmente en **fase de pruebas piloto**.
 
+Proyecto desarrollado en equipo para **INNOVATECNM 2026**, donde llegó a la **etapa regional**.
+
+## Mi parte
+
+Hice el **envío de alertas en tiempo real**: cuando el motor detecta valgo de rodilla o mala postura de espalda, la alerta viaja por WebSocket desde la estación o el teléfono al backend, y de ahí al panel del entrenador al momento.
+
 ## Estructura
 
 ```
@@ -11,7 +17,7 @@ backend/        API Express + WebSocket: autenticación, tickets, sesiones, empa
 Estacion/       Cliente Python de la estación física (Tkinter + OpenCV + MediaPipe): biomech.py es el motor de análisis
 App usuario/    App web (PWA) para el teléfono: registro, cámara con análisis en vivo, progreso, paneles por rol
 database/       Esquema y migraciones de PostgreSQL
-dataset/        Datos de referencia usados para calibrar los umbrales del motor de análisis
+dataset/        Patrones de ángulos etiquetados (press de banca, press militar, peso muerto) para calibrar los umbrales del motor
 docs/           Documentación técnica: contrato de API (API_v2.md) y metodología del motor v3 (BIOMECANICA_v3.md)
 scripts/        Utilidades de mantenimiento (p. ej. reseteo de contraseña)
 ```
